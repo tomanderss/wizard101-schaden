@@ -2,14 +2,22 @@
 //
 // Das englische Wiki (wiki.wizard101central.com) lässt automatische Abrufe von
 // Servern nicht zu (Cloudflare). Im eigenen Browser funktioniert es: man öffnet
-// eine Wiki-Seite und tippt das Lesezeichen an. Es fragt über die öffentliche
-// MediaWiki-API des Wikis (gleiche Herkunft, höflich gedrosselt) alle Seiten der
-// Zauber-/Karten-Namensräume samt Quelltext ab und lädt sie als eine JSON-Datei
-// herunter. Diese Datei importiert man in der App (Einstellungen ▸ Kartendaten)
-// oder legt sie als data/wiki-export.json ins Repo (scripts/build-cards.mjs).
+// eine Wiki-Seite und tippt das Lesezeichen an. Es liest (gleiche Herkunft,
+// höflich gedrosselt) alle Zauber-/Kartenseiten samt Quelltext und lädt sie als
+// EINE JSON-Datei herunter. Diese Datei importiert man in der App
+// (Einstellungen ▸ Karten) oder legt sie als data/wiki-export.json ins Repo.
 //
-// EXPORT_SOURCE ist bewusst eine reine Funktion ohne Abhängigkeiten: sie wird
-// per toString() zu einem javascript:-Lesezeichen (bookmarklet()).
+// Zwei Wege, weil das Wiki seine Schnittstelle (api.php) offenbar nicht
+// anbietet (beim Nutzer überall HTTP 404):
+//   1. API (falls doch vorhanden): allpages/categorymembers + revisions.
+//   2. Normale Wiki-Seiten: Titel aus Special:AllPages (Namensräume „Spell“,
+//      „…Card“) bzw. Category:Spells, Quelltext über Special:Export (XML, 40
+//      Seiten je Anfrage), notfalls je Seite über action=raw.
+//
+// EXPORT_SOURCE ist eine reine Funktion ohne Abhängigkeiten: sie wird per
+// toString() zu einem javascript:-Lesezeichen (bookmarklet()). REGELN dafür:
+// Kommentare nur als eigene Zeile (werden entfernt — ein Kommentar HINTER Code
+// würde nach dem Zusammenfügen den Rest der Zeile auskommentieren).
 
 export function EXPORT_SOURCE() {
   (async () => {
@@ -17,76 +25,170 @@ export function EXPORT_SOURCE() {
       alert('Bitte zuerst eine Seite von wiki.wizard101central.com öffnen, dann das Lesezeichen antippen.');
       return;
     }
+    const O = location.origin;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const box = document.createElement('div');
-    box.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;background:#0b1020;color:#e8edf7;font:15px system-ui;padding:14px 16px;border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,.5);white-space:pre-wrap';
+    box.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;background:#0b1020;color:#e8edf7;font:15px system-ui;padding:14px 16px;border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,.5);white-space:pre-wrap;max-height:70vh;overflow:auto';
     document.body.appendChild(box);
     const say = (t) => { box.textContent = t; };
-    let lastErr = '';
-    const fetchJson = async (url) => {
-      const r = await fetch(url, { credentials: 'same-origin' });
+    const errs = [];
+    const short = (u) => String(u).replace(O, '');
+    const fetchText = async (url, opts) => {
+      const r = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
       const text = await r.text();
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      try { return JSON.parse(text); } catch (e) { throw new Error('keine JSON-Antwort (' + text.slice(0, 60).replace(/\s+/g, ' ') + ')'); }
+      return text;
     };
-    // API-Adresse: aus der Seite selbst (MediaWiki legt wgScriptPath ab), sonst
-    // die üblichen Orte durchprobieren.
-    const cands = [];
-    try { if (window.mw && mw.config) cands.push(location.origin + mw.config.get('wgScriptPath') + '/api.php'); } catch (e) {}
-    try { if (window.RLCONF && RLCONF.wgScriptPath != null) cands.push(location.origin + RLCONF.wgScriptPath + '/api.php'); } catch (e) {}
-    const link = document.querySelector('link[rel="EditURI"]');
-    if (link) cands.push(link.href.replace(/\?.*$/, ''));
-    cands.push(location.origin + '/api.php', location.origin + '/w/api.php', location.origin + '/wiki/api.php');
-    let api = null; let si = null;
-    say('W101-Export: Schnittstelle suchen …');
-    for (const c of [...new Set(cands)]) {
-      try { si = await fetchJson(c + '?format=json&action=query&meta=siteinfo&siprop=namespaces'); if (si && si.query) { api = c; break; } } catch (e) { lastErr = c.replace(location.origin, '') + ': ' + e.message; }
-    }
-    if (!api) { say('Export fehlgeschlagen: keine Wiki-Schnittstelle erreichbar.\n' + lastErr + '\nBitte diesen Text abfotografieren und schicken.'); return; }
-    const get = async (params) => {
-      const url = api + '?' + new URLSearchParams({ format: 'json', ...params });
-      for (let i = 0; i < 4; i++) {
-        try { return await fetchJson(url); } catch (e) { lastErr = e.message; }
+    const retry = async (fn) => {
+      let last;
+      for (let i = 0; i < 3; i++) {
+        try { return await fn(); } catch (e) { last = e; }
         await sleep(1500 * (i + 1));
       }
-      throw new Error(lastErr || 'Abruf fehlgeschlagen');
+      throw last;
     };
+    const fetchJson = async (url) => {
+      const t = await fetchText(url);
+      try { return JSON.parse(t); } catch (e) { throw new Error('keine JSON-Antwort'); }
+    };
+    const parseHtml = (t) => new DOMParser().parseFromString(t, 'text/html');
+    const pages = [];
+    const seen = new Set();
+    const add = (title, ns, content) => { if (!title || seen.has(title)) return; seen.add(title); pages.push({ title, ns, content: content || '' }); };
+    let mode = '';
+    let spaceNames = [];
+
+    const cfg = (k) => { try { if (window.mw && mw.config && mw.config.get(k) != null) return mw.config.get(k); } catch (e) {} try { if (window.RLCONF && RLCONF[k] != null) return RLCONF[k]; } catch (e) {} return null; };
+
+    say('W101-Export: Schnittstelle suchen …');
+    const apis = [];
+    if (cfg('wgScriptPath') != null) apis.push(O + cfg('wgScriptPath') + '/api.php');
+    const edit = document.querySelector('link[rel="EditURI"]');
+    if (edit) apis.push(edit.href.replace(/\?.*$/, ''));
+    apis.push(O + '/api.php', O + '/w/api.php', O + '/wiki/api.php');
+    let api = null;
+    let si = null;
+    for (const c of [...new Set(apis)]) {
+      try { si = await fetchJson(c + '?format=json&action=query&meta=siteinfo&siprop=namespaces'); if (si && si.query) { api = c; break; } } catch (e) { errs.push(short(c) + ': ' + e.message); }
+    }
+
     try {
-      const spaces = Object.values(si.query.namespaces).filter((n) => /spell|card/i.test(n['*'] || '') && !/talk/i.test(n['*']));
-      const pages = [];
-      const collect = async (params, label) => {
-        let cont = {};
-        for (;;) {
-          const d = await get({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', ...params, ...cont });
-          for (const p of Object.values((d.query && d.query.pages) || {})) {
-            const rev = p.revisions && p.revisions[0];
-            const content = rev ? (rev.slots ? rev.slots.main['*'] : rev['*']) : '';
-            pages.push({ title: p.title, ns: p.ns, content });
+      if (api) {
+        mode = 'api';
+        const get = (params) => retry(() => fetchJson(api + '?' + new URLSearchParams(Object.assign({ format: 'json' }, params))));
+        const spaces = Object.values(si.query.namespaces).filter((n) => /spell|card/i.test(n['*'] || '') && !/talk/i.test(n['*']));
+        spaceNames = spaces.map((n) => n['*']);
+        const collect = async (params, label) => {
+          let cont = {};
+          for (;;) {
+            const d = await get(Object.assign({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main' }, params, cont));
+            for (const p of Object.values((d.query && d.query.pages) || {})) {
+              const rev = p.revisions && p.revisions[0];
+              add(p.title, p.ns, rev ? (rev.slots ? rev.slots.main['*'] : rev['*']) : '');
+            }
+            say('W101-Export: ' + pages.length + ' Seiten (' + label + ') …');
+            if (!d.continue) break;
+            cont = d.continue;
+            await sleep(350);
           }
-          say('W101-Export: ' + pages.length + ' Seiten (' + label + ') …');
-          if (!d.continue) break;
-          cont = d.continue;
+        };
+        for (const ns of spaces) await collect({ generator: 'allpages', gapnamespace: String(ns.id), gaplimit: '50', gapfilterredir: 'nonredirects' }, ns['*']);
+        if (!pages.length) await collect({ generator: 'categorymembers', gcmtitle: 'Category:Spells', gcmlimit: '50' }, 'Kategorie Spells');
+      } else {
+        mode = 'html';
+        say('W101-Export: keine API — lese die normalen Wiki-Seiten …');
+        const idxs = [];
+        if (cfg('wgScript')) idxs.push(O + cfg('wgScript'));
+        const a = document.querySelector('a[href*="index.php"]');
+        if (a) idxs.push(a.href.replace(/\?.*$/, ''));
+        idxs.push(O + '/wiki/index.php', O + '/index.php', O + '/w/index.php');
+        let idx = null;
+        let allDoc = null;
+        for (const c of [...new Set(idxs)]) {
+          try { const t = await fetchText(c + '?title=Special:AllPages'); if (/<html/i.test(t)) { idx = c; allDoc = parseHtml(t); break; } } catch (e) { errs.push(short(c) + ': ' + e.message); }
+        }
+        if (!idx) throw new Error('weder API noch index.php erreichbar');
+        const page = (title, extra) => idx + '?title=' + encodeURIComponent(title) + (extra || '');
+        const spaces = [...allDoc.querySelectorAll('select[name="namespace"] option')].map((o) => ({ id: o.value, name: (o.textContent || '').trim() })).filter((n) => /spell|card/i.test(n.name) && !/talk/i.test(n.name));
+        spaceNames = spaces.map((n) => n.name);
+        const titles = [];
+        const tseen = new Set();
+        const pushTitle = (t) => { if (t && !tseen.has(t) && !/^(Special|Category|File|Template|Help|Talk|User)( talk)?:/i.test(t)) { tseen.add(t); titles.push(t); } };
+        const content = (doc) => doc.querySelector('#mw-content-text, #bodyContent, #content') || doc;
+        for (const ns of spaces) {
+          let url = page('Special:AllPages', '&namespace=' + encodeURIComponent(ns.id));
+          for (let guard = 0; url && guard < 200; guard++) {
+            const doc = parseHtml(await retry(() => fetchText(url)));
+            const prefix = ns.name + ':';
+            content(doc).querySelectorAll('a[title]').forEach((l) => { const t = l.getAttribute('title'); if (t.startsWith(prefix)) pushTitle(t); });
+            const next = [...doc.querySelectorAll('a[href*="from="]')].find((l) => /next|nächste/i.test(l.textContent || ''));
+            url = next ? new URL(next.getAttribute('href'), O).href : null;
+            say('W101-Export: ' + titles.length + ' Titel (' + ns.name + ') …');
+            await sleep(350);
+          }
+        }
+        if (!titles.length) {
+          const cats = ['Category:Spells'];
+          const done = new Set();
+          while (cats.length && done.size < 60) {
+            const cat = cats.shift();
+            if (done.has(cat)) continue;
+            done.add(cat);
+            let url = page(cat);
+            for (let guard = 0; url && guard < 100; guard++) {
+              const doc = parseHtml(await retry(() => fetchText(url)));
+              doc.querySelectorAll('#mw-pages a[title]').forEach((l) => pushTitle(l.getAttribute('title')));
+              doc.querySelectorAll('#mw-subcategories a[title]').forEach((l) => { const t = l.getAttribute('title'); if (/^Category:/.test(t) && /spell|card/i.test(t)) cats.push(t); });
+              const next = [...doc.querySelectorAll('#mw-pages a')].find((l) => /next page|nächste seite/i.test(l.textContent || ''));
+              url = next ? new URL(next.getAttribute('href'), O).href : null;
+              say('W101-Export: ' + titles.length + ' Titel (' + cat + ') …');
+              await sleep(350);
+            }
+          }
+        }
+        if (!titles.length) throw new Error('keine Zaubertitel gefunden (Namensräume: ' + [...allDoc.querySelectorAll('select[name="namespace"] option')].map((o) => o.textContent.trim()).join(', ') + ')');
+        let exportOk = true;
+        for (let i = 0; i < titles.length; i += 40) {
+          const batch = titles.slice(i, i + 40);
+          let got = 0;
+          if (exportOk) {
+            try {
+              const xml = await retry(() => fetchText(page('Special:Export'), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ pages: batch.join('\n'), curonly: '1', action: 'submit' }) }));
+              const doc = new DOMParser().parseFromString(xml, 'application/xml');
+              doc.querySelectorAll('page').forEach((p) => {
+                const t = p.querySelector('title');
+                const txt = p.querySelector('revision text');
+                const ns = p.querySelector('ns');
+                if (t) { add(t.textContent, ns ? Number(ns.textContent) : null, txt ? txt.textContent : ''); got++; }
+              });
+              if (!got) throw new Error('leer');
+            } catch (e) { exportOk = false; errs.push('Special:Export: ' + e.message + ' (weiter mit action=raw)'); }
+          }
+          if (!got) {
+            for (const t of batch) {
+              try { add(t, null, await retry(() => fetchText(page(t, '&action=raw')))); } catch (e) { errs.push(t + ': ' + e.message); }
+              await sleep(150);
+            }
+          }
+          say('W101-Export: ' + pages.length + ' / ' + titles.length + ' Seiten geladen …');
           await sleep(350);
         }
-      };
-      for (const ns of spaces) await collect({ generator: 'allpages', gapnamespace: String(ns.id), gaplimit: '50', gapfilterredir: 'nonredirects' }, ns['*']);
-      // Ohne eigene Namensräume: über die Kategorie „Spells“.
-      if (!pages.length) await collect({ generator: 'categorymembers', gcmtitle: 'Category:Spells', gcmlimit: '50' }, 'Kategorie Spells');
-      if (!pages.length) throw new Error('keine Zauberseiten gefunden (Namensräume: ' + Object.values(si.query.namespaces).map((n) => n['*']).filter(Boolean).join(', ') + ')');
-      const blob = new Blob([JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: location.origin, exportedAt: new Date().toISOString(), namespaces: spaces.map((n) => n['*']), api: api.replace(location.origin, ''), pages })], { type: 'application/json' });
+      }
+      if (!pages.length) throw new Error('keine Zauberseiten gefunden');
+      const blob = new Blob([JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: O, mode, exportedAt: new Date().toISOString(), namespaces: spaceNames, api: api ? short(api) : null, errors: errs.slice(0, 50), pages })], { type: 'application/json' });
       const name = 'w101-wiki-export-' + new Date().toISOString().slice(0, 10) + '.json';
       const file = new File([blob], name, { type: 'application/json' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        say('Fertig: ' + pages.length + ' Seiten. Tippe hier, um die Datei zu sichern.');
+        say('Fertig: ' + pages.length + ' Seiten. Hier tippen, um die Datei zu sichern.');
         box.style.cursor = 'pointer';
         box.onclick = () => navigator.share({ files: [file] }).catch(() => {});
       } else {
-        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-        document.body.appendChild(a); a.click(); a.remove();
+        const dl = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        document.body.appendChild(dl); dl.click(); dl.remove();
         say('Fertig: ' + pages.length + ' Seiten heruntergeladen (' + name + ').');
       }
     } catch (e) {
-      say('Export fehlgeschlagen: ' + (e && e.message) + '\nAPI: ' + api.replace(location.origin, '') + '\nBitte diesen Text abfotografieren und schicken.');
+      say('Export fehlgeschlagen: ' + (e && e.message) + '\nWeg: ' + (mode || '–') + '\n' + errs.slice(-6).join('\n') + '\nBitte diesen Text abfotografieren und schicken.');
     }
   })();
 }

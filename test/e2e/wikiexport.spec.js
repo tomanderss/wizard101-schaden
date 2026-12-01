@@ -59,6 +59,57 @@ test('Fehler zeigt die Ursache zum Abfotografieren', async ({ page }) => {
   await page.goto('https://wiki.wizard101central.com/wiki/Wizard101_Wiki');
   const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
   await page.evaluate((c) => new Function(c)(), code);
-  await expect(page.getByText(/keine Wiki-Schnittstelle erreichbar/)).toBeVisible();
+  await expect(page.getByText(/Export fehlgeschlagen: keine Zaubertitel/)).toBeVisible();
   await expect(page.getByText(/HTTP 403/)).toBeVisible();
+});
+
+// Wie beim echten Wiki (Screenshot des Nutzers: /w/api.php → HTTP 404): keine API.
+async function fakeHtmlWiki(page, { exportWorks = true } = {}) {
+  const all = Array.from({ length: 95 }, (_, i) => `Spell:Html ${i}`);
+  const posted = [];
+  await page.route('https://wiki.wizard101central.com/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.pathname.endsWith('api.php')) return route.fulfill({ status: 404, body: 'nope' });
+    if (url.pathname === '/wiki/index.php') {
+      const title = url.searchParams.get('title');
+      if (title === 'Special:AllPages') {
+        const ns = url.searchParams.get('namespace');
+        const opts = '<select name="namespace"><option value="0">(Main)</option><option value="500">Spell</option><option value="501">Spell talk</option></select>';
+        if (ns !== '500') return route.fulfill({ contentType: 'text/html', body: `<html><body>${opts}</body></html>` });
+        const from = Number(url.searchParams.get('from') || 0);
+        const chunk = all.slice(from, from + 60).map((t) => `<li><a href="/wiki/${encodeURIComponent(t)}" title="${t}">${t}</a></li>`).join('');
+        const next = from + 60 < all.length ? `<div class="mw-allpages-nav"><a href="/wiki/index.php?title=Special:AllPages&amp;namespace=500&amp;from=${from + 60}">Next page (Spell:X)</a></div>` : '';
+        return route.fulfill({ contentType: 'text/html', body: `<html><body>${opts}<div id="mw-content-text"><ul>${chunk}</ul>${next}<a href="/wiki/Main_Page" title="Main Page">x</a></div></body></html>` });
+      }
+      if (title === 'Special:Export' && req.method() === 'POST') {
+        if (!exportWorks) return route.fulfill({ status: 404, body: 'no export' });
+        const titles = new URLSearchParams(req.postData()).get('pages').split('\n');
+        posted.push(titles.length);
+        const xml = `<mediawiki>${titles.map((t) => `<page><title>${t}</title><ns>500</ns><revision><text>{{SpellInfobox\n|school = Fire\n|description = Deals 100 Fire Damage &amp; more\n}}</text></revision></page>`).join('')}</mediawiki>`;
+        return route.fulfill({ contentType: 'application/xml', body: xml });
+      }
+      if (url.searchParams.get('action') === 'raw') return route.fulfill({ contentType: 'text/plain', body: `{{SpellInfobox|school = Ice|description = Deals 50 Ice Damage}}` });
+    }
+    return route.fulfill({ contentType: 'text/html', body: '<html><body><a href="/wiki/index.php?title=Special:UserLogin">Log in</a></body></html>' });
+  });
+  await page.goto('https://wiki.wizard101central.com/wiki/Main_Page');
+  return { posted };
+}
+
+test('ohne API: Titel aus Special:AllPages (mit Blättern), Quelltext über Special:Export', async ({ page }) => {
+  const { posted } = await fakeHtmlWiki(page);
+  const data = await runBookmarklet(page);
+  expect(data.mode).toBe('html');
+  expect(data.pages).toHaveLength(95);
+  expect(data.pages[0].content).toContain('Deals 100 Fire Damage & more');
+  expect(posted).toEqual([40, 40, 15]);
+});
+
+test('ohne API und ohne Special:Export: action=raw je Seite', async ({ page }) => {
+  test.setTimeout(120000);
+  await fakeHtmlWiki(page, { exportWorks: false });
+  const data = await runBookmarklet(page);
+  expect(data.pages).toHaveLength(95);
+  expect(data.pages[0].content).toContain('Ice');
 });
