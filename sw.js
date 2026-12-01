@@ -14,6 +14,7 @@ const ASSETS = [
   './js/storage.js',
   './js/icons.js',
   './js/versions.js',
+  './js/updates.js',
   './js/debuglog.js',
   './js/buildinfo.js',
   './data/cards.json',

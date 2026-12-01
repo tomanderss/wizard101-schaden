@@ -1,0 +1,1 @@
+Update-Prüfung wartet jetzt, bis die neue Version fertig geladen ist (vorher erschien fälschlich „aktuell“); eine im Hintergrund geladene Version meldet sich mit einem Hinweis „Neu starten“

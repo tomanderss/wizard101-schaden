@@ -103,3 +103,19 @@ test('Lesezeichen-Code wird angeboten', async ({ page, context }) => {
   await expect(page.locator('.toast')).toContainText('kopiert');
   expect((await page.evaluate(() => navigator.clipboard.readText())).startsWith('javascript:')).toBe(true);
 });
+
+test('Update-Prüfung: wartet auf die Installation und zeigt den Hinweis', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const reg = new EventTarget(); reg.installing = null; reg.waiting = null;
+    reg.update = async () => {
+      const w = new EventTarget(); w.state = 'installing'; reg.installing = w;
+      setTimeout(() => { reg.installing = null; reg.waiting = w; w.state = 'installed'; w.dispatchEvent(new Event('statechange')); }, 300);
+    };
+    window.__w1s.setSwReg(reg);
+  });
+  await openSettings(page, 'data');
+  await page.locator('.version').click();
+  await expect(page.locator('.update-banner')).toBeVisible();
+  await expect(page.locator('.update-banner')).toContainText('Neue Version bereit');
+});

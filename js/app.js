@@ -16,6 +16,7 @@ import { icon } from './icons.js';
 import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
+import { checkRegistration, watchRegistration } from './updates.js';
 
 const { KEYS } = Store;
 /** Schnell-Multiplikatoren: Art, Vorzeichen, Seite. */
@@ -284,12 +285,16 @@ async function copyBookmarklet() {
 // ── Update / Was ist neu ──────────────────────────────────────────────────────
 let swReg = null;
 async function checkForUpdate() {
-  if (!swReg) { toast('Kein Service Worker aktiv'); return; }
+  if (!swReg) { toast('Update-Prüfung nur in der installierten App möglich'); return; }
+  state.busy = 'Suche nach Updates …';
+  const t0 = performance.now();
   try {
-    await swReg.update();
-    if (swReg.waiting) { state.updateReady = true; return; }
-    toast('Aktuelle Version: ' + BUILD);
-  } catch (e) { log('sw', 'Update-Prüfung fehlgeschlagen', e); toast('Keine Verbindung'); }
+    const r = await checkRegistration(swReg);
+    log('sw', 'Update-Prüfung', { result: r, tookMs: Math.round(performance.now() - t0) });
+    if (r === 'ready') state.updateReady = true;
+    else toast('Du hast die neueste Version (' + BUILD + ')');
+  } catch (e) { log('sw', 'Update-Prüfung fehlgeschlagen', e); toast('Keine Verbindung — später erneut versuchen'); }
+  finally { state.busy = ''; }
 }
 function restartForUpdate() {
   if (!swReg?.waiting) return location.reload();
@@ -695,7 +700,11 @@ const App = {
       <div v-for="e in state.whatsNew" :key="e.version" class="news-entry"><b>Version {{ e.version }}</b> <span class="muted small">{{ e.date }}</span><ul><li v-for="(c,i) in e.changes" :key="i">{{ c }}</li></ul></div>
     </div>
   </div>
-  <div v-if="state.updateReady" class="sheet-bg"><div class="sheet"><p>Eine neue Version ist bereit.</p><div class="btn-row"><button class="btn ghost" @click="state.updateReady=false">Später</button><button class="btn" @click="restartForUpdate">Neu starten</button></div></div></div>
+  <div v-if="state.updateReady" class="update-banner" role="status">
+    <span v-html="ic('sparkle', 18)"></span><span class="ub-text">Neue Version bereit</span>
+    <button class="btn small" @click="restartForUpdate">Neu starten</button>
+    <button class="icon-btn small" @click="state.updateReady=false" aria-label="Später" v-html="ic('x', 16)"></button>
+  </div>
 
   <div v-if="state.busy" class="busy"><div class="spinner"></div><p>{{ state.busy }}</p></div>
   <transition name="fade"><div v-if="state.toast" class="toast" :key="state.toastKey">{{ state.toast }}</div></transition>
@@ -725,6 +734,12 @@ async function init() {
     try {
       swReg = await navigator.serviceWorker.register('./sw.js');
       log('sw', 'Service Worker registriert');
+      // Eine im Hintergrund fertig geladene Version meldet sich selbst (Hinweis
+      // oben, nie ein erzwungener Neustart).
+      watchRegistration(swReg, () => !!navigator.serviceWorker.controller, () => {
+        state.updateReady = true;
+        log('sw', 'Neue Version bereit');
+      });
     } catch (e) { log('sw', 'Service Worker fehlgeschlagen', e); }
   }
 }
@@ -737,5 +752,5 @@ setTimeout(() => document.getElementById('splash')?.remove(), 500);
 init();
 
 if (/^(localhost|127\.)/.test(location.hostname)) {
-  window.__w1s = { state, result, card, attack, school, allCards, Store };
+  window.__w1s = { state, result, card, attack, school, allCards, Store, checkForUpdate, setSwReg: (r) => { swReg = r; } };
 }

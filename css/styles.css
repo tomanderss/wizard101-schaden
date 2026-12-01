@@ -215,3 +215,9 @@ input, select { font-size: 16px; /* sonst zoomt iOS */ }
 .howto-steps li { margin: 4px 0; }
 .chip small { color: var(--muted); font-weight: 500; }
 .add-profile { width: 100%; }
+
+/* Update-Hinweis: dezent oben, nie blockierend */
+.update-banner { position: fixed; left: 50%; top: calc(8px + var(--safe-top)); transform: translateX(-50%); z-index: 65; width: calc(100% - 24px); max-width: 520px;
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--soft-shadow); color: var(--accent); }
+.update-banner .ub-text { flex: 1; color: var(--text); font-weight: 700; font-size: .9rem; }
+.update-banner .btn.small { min-height: 36px; }
