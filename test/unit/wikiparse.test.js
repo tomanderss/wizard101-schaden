@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanText, templateFields, parsePage, buildCards, attachGerman, schoolKey, baseName } from '../../js/wikiparse.js';
+import { cleanText, templateFields, parsePage, buildCards, attachGerman, schoolKey, baseName, parseModifier } from '../../js/wikiparse.js';
 import { bookmarklet } from '../../js/wikiexport.js';
 import { parseDePage, cleanWikitext } from '../../scripts/fetch-de-names.mjs';
 
@@ -41,11 +41,11 @@ describe('Karten lesen', () => {
     assert.deepEqual([x.perPip, x.min, x.pips], [true, 100, 'X']);
   });
   test('Klinge, Falle, Schild, Global, Aura, Verzauberung', () => {
-    assert.deepEqual(['kind', 'pct', 'school'].map((k) => parsePage(page('Spell:Fireblade', { school: 'Fire', type: 'Charm', description: '+35% to next Fire spell' }))[k]), ['blade', 35, 'fire']);
-    assert.equal(parsePage(page('Spell:Fire Trap', { school: 'Fire', type: 'Ward', description: '+25% to next Fire Damage spell on target' })).kind, 'trap');
-    assert.equal(parsePage(page('Spell:Fire Shield', { school: 'Ice', type: 'Ward', description: '-80% to next Fire spell' })).kind, 'shield');
-    assert.equal(parsePage(page('Spell:Weakness', { school: 'Balance', type: 'Charm', description: '-25% to next outgoing Damage spell' })).kind, 'weakness');
-    assert.deepEqual(['kind', 'pct', 'school'].map((k) => parsePage(page('Spell:Doom', { school: 'Death', type: 'Global', description: '+35% to all Death Damage spells' }))[k]), ['global', 35, 'death']);
+    assert.deepEqual(['kind', 'pct', 'school'].map((k) => parsePage(page('Spell:Fireblade', { school: 'Fire', type: 'Charm', description: 'Applies a +35% Fire Blade' }))[k]), ['blade', 35, 'fire']);
+    assert.equal(parsePage(page('Spell:Fire Trap', { school: 'Fire', type: 'Ward', description: 'Applies a +25% Fire Trap' })).kind, 'trap');
+    assert.equal(parsePage(page('Spell:Fire Shield', { school: 'Ice', type: 'Ward', description: 'Applies a -80% Fire Damage Ward' })).kind, 'shield');
+    assert.equal(parsePage(page('Spell:Weakness', { school: 'Balance', type: 'Charm', description: 'Applies a -25% Damage Charm' })).kind, 'weakness');
+    assert.deepEqual(['kind', 'pct', 'school'].map((k) => parsePage(page('Spell:Doom', { school: 'Death', type: 'Global', description: 'Applies a +35% Death Damage Global' }))[k]), ['global', 35, 'death']);
     assert.equal(parsePage(page('Spell:Strong', { school: 'Sun', type: 'Enchantment', description: '+100 Damage' })).flat, 100);
   });
   test('Unlesbares wird übersprungen statt geraten', () => {
@@ -87,7 +87,7 @@ describe('Export-Lesezeichen', () => {
     const code = decodeURIComponent(b.slice(11));
     assert.ok(!/\n/.test(code));
     assert.doesNotThrow(() => new Function(code));
-    assert.match(code, /Category:/);
+    assert.match(code, /School Spells/);
     assert.ok(!/api\.php|Special:Export|action=raw/.test(code), 'keine gesperrten Wege mehr (das Wiki blockt sie)');
   });
 });
@@ -103,7 +103,42 @@ describe('Gerenderte Seiten (Wiki lehnt Quelltext mit 403 ab)', () => {
     assert.deepEqual([c.kind, c.min, c.school], ['damage', 425, 'storm']);
   });
   test('Klinge aus gerenderter Seite', () => {
-    const c = parsePage({ title: 'Spell:Fireblade', format: 'text', content: 'ROWS:\nSchool | Fire\nType | Charm\nDescription | +35% to next Fire spell\nTEXT:\n…' });
+    const c = parsePage({ title: 'Spell:Fireblade', format: 'text', content: 'ROWS:\nSchool | Fire\nType | Charm\nDescription | Applies a +35% Fire Blade\nTEXT:\n…' });
     assert.deepEqual([c.kind, c.pct, c.school], ['blade', 35, 'fire']);
+  });
+});
+
+// Beschreibungen WÖRTLICH aus dem echten Wiki-Auszug des Nutzers (Todesschule u. a.).
+describe('Echte Wiki-Beschreibungen (Auszug 01.12.2026)', () => {
+  const card = (description, school = 'Death', pips = '2 Pip', type = '') => parsePage({ title: 'Spell:X', format: 'fields', school, pips, type, description });
+  const pick = (c) => ({ kind: c.kind, min: c.min, max: c.max, pct: c.pct, school: c.school, dot: c.dot });
+  test('Schaden: Spanne, fest, Drain, Tausenderpunkt, DoT, alle Gegner', () => {
+    assert.deepEqual(pick(card('Deals 65-105 Death Damage')), { kind: 'damage', min: 65, max: 105, pct: undefined, school: 'death', dot: undefined });
+    assert.equal(card('Deals 160 Death Drain Damage to target and heals the caster for half of the Damage dealt').min, 160);
+    const w = card('Deals 950-1,150 Shadow Damage to target and applies a -75% Damage or Steal Ward on self', 'Shadow');
+    assert.deepEqual([w.kind, w.min, w.max, w.school], ['damage', 950, 1150, 'shadow']);
+    assert.deepEqual(card('Deals 170 Death Damage and 780 Death Damage over 3 Rounds').dot, { total: 780, rounds: 3 });
+    const f = card('Deals 710-810 Death Damage to target and 260 Death Damage over 3 Rounds to all enemies');
+    assert.deepEqual([f.min, f.max, f.dot.total, f.aoe], [710, 810, 260, true]);
+    assert.equal(card('Deals 730 Death Damage or removes four helpful Charms from caster to deal 1,335 Death Damage').min, 730);
+  });
+  test('Klinge, Falle, Schild, Schwäche, Global', () => {
+    assert.deepEqual(parseModifier('Applies a +35% Storm Blade'), { kind: 'blade', pct: 35, school: 'storm' });
+    assert.deepEqual(parseModifier('Applies a +30% Myth Trap'), { kind: 'trap', pct: 30, school: 'myth' });
+    assert.deepEqual(parseModifier('Applies a -80% Death Damage Ward'), { kind: 'shield', pct: -80, school: 'death' });
+    assert.deepEqual(parseModifier('Applies a -35% Death Damage Charm'), { kind: 'weakness', pct: -35, school: 'death' });
+    assert.deepEqual(parseModifier('Applies a +25% Death Damage Global'), { kind: 'global', pct: 25, school: 'death' });
+    assert.deepEqual(parseModifier('Applies -70% Life and Myth Damage Wards'), { kind: 'shield', pct: -70, school: ['life', 'myth'] });
+    assert.deepEqual(parseModifier('Applies a +70% Damage Ward on target and a +30% Damage Ward on caster'), { kind: 'trap', pct: 70, school: 'any' });
+    assert.deepEqual(parseModifier('Removes up to two helpful Charms from target to apply a +30% Death Damage Charm on caster per Charm removed'), { kind: 'blade', pct: 30, school: 'death' });
+  });
+  test('kein Schadensfaktor: Heilung, Pierce, Krit, Pacify, Prism', () => {
+    for (const d of ['Applies a -65% Healing Charm', 'Applies a -50% outgoing Healing Global', 'Applies a +30% Death Armor Piercing Charm', 'Applies a +20% Death Armor Piercing and +20% Death Critical Chance Global', 'Pacifies caster for 1 Round', 'Applies a Death to Life Damage Prism Ward on all enemies']) {
+      assert.ok(card(d).skip, d);
+    }
+  });
+  test('Dubletten mit anderer Groß-/Kleinschreibung zählen einmal', () => {
+    const p = (t) => ({ title: t, format: 'fields', school: 'Fire', pips: '3', description: 'Deals 410 Fire Damage' });
+    assert.equal(buildCards({ pages: [p('Spell:A-Baahh-Calypse'), p('Spell:A-baahh-calypse')] }).cards.length, 1);
   });
 });

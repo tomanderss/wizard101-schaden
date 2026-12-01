@@ -32,7 +32,7 @@ test('Wiki-Export importieren: Karten sofort in der Übersicht', async ({ page }
   const file = join(tmp, 'export.json');
   writeFileSync(file, JSON.stringify({ kind: 'w101-wiki-export', v: 1, pages: [
     { title: 'Spell:Meteor', content: '{{SpellInfobox\n|school = Fire\n|pipcost = 5\n|description = Deals 525-605 {{Icon|Fire}} Damage to all enemies\n}}' },
-    { title: 'Spell:Fireblade', content: '{{SpellInfobox\n|school = Fire\n|type = Charm\n|description = +35% to next Fire spell\n}}' },
+    { title: 'Spell:Fireblade', content: '{{SpellInfobox\n|school = Fire\n|type = Charm\n|description = Applies a +35% Fire Blade\n}}' },
   ] }));
   await openSettings(page, 'cards');
   await page.locator('.import-input').setInputFiles(file);
