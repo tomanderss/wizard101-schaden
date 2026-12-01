@@ -87,7 +87,8 @@ describe('Export-Lesezeichen', () => {
     const code = decodeURIComponent(b.slice(11));
     assert.ok(!/\n/.test(code));
     assert.doesNotThrow(() => new Function(code));
-    assert.match(code, /api\.php/);
+    assert.match(code, /Category:/);
+    assert.ok(!/api\.php|Special:Export|action=raw/.test(code), 'keine gesperrten Wege mehr (das Wiki blockt sie)');
   });
 });
 

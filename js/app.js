@@ -576,8 +576,10 @@ const App = {
           <li>„Lesezeichen kopieren“ antippen.</li>
           <li>In Safari irgendeine Seite als Lesezeichen sichern (Teilen → Lesezeichen hinzufügen).</li>
           <li>Lesezeichen öffnen → „Bearbeiten“ → das neue Lesezeichen antippen → Adresse komplett löschen und den kopierten Code einfügen → Name z. B. „W101 Export“.</li>
-          <li>wiki.wizard101central.com öffnen, dann das Lesezeichen „W101 Export“ antippen. Oben erscheint ein Fortschrittskasten (1–2 Minuten).</li>
-          <li>Am Ende auf den Kasten tippen → „In Dateien sichern“.</li>
+          <li>wiki.wizard101central.com öffnen, dann das Lesezeichen „W101 Export“ antippen.</li>
+          <li>Im Kasten die Schulen ankreuzen, die du brauchst (oder einzelne Zauber auf Englisch eintragen) → „Starten“. Eine Seite alle 3 s — eine Schule dauert etwa 5–15 Minuten. Bildschirm anlassen.</li>
+          <li>Sperrt das Wiki zwischendurch: 15–30 Minuten warten, Seite neu laden, Lesezeichen erneut antippen → „Weitermachen“.</li>
+          <li>Am Ende „Herunterladen“ (oder „Teilen / In Dateien sichern“).</li>
           <li>Hier „Datei importieren“ antippen und die gesicherte Datei wählen.</li>
         </ol>
         <div class="btn-row">
