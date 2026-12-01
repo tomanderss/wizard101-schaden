@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.6';
-export const BUILD_HASH = '6caf7b9';
+export const BUILD      = '0.7';
+export const BUILD_HASH = 'ab01620';
 
 export const CHANGELOG = [
+  {
+    "version": "0.7",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export: nach dem Lesen drei Wege zum Sichern (Teilen, Herunterladen, als Datei öffnen) — Teilen allein klappte in Chrome auf dem iPhone nicht"
+    ]
+  },
   {
     "version": "0.6",
     "date": "01.12.2026",
