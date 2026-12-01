@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.4';
-export const BUILD_HASH = 'b542281';
+export const BUILD      = '0.5';
+export const BUILD_HASH = '712a38c';
 
 export const CHANGELOG = [
+  {
+    "version": "0.5",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export: findet die Schnittstelle des Wikis jetzt selbst (vorher fester, vermutlich falscher Pfad) und zeigt bei Fehlern die genaue Ursache an"
+    ]
+  },
   {
     "version": "0.4",
     "date": "01.12.2026",

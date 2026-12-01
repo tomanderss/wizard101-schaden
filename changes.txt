@@ -1,1 +1,0 @@
-Wiki-Export: findet die Schnittstelle des Wikis jetzt selbst (vorher fester, vermutlich falscher Pfad) und zeigt bei Fehlern die genaue Ursache an
