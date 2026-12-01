@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Schaden" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="description" content="W101 Schadensrechner — Wizard101-Schaden live im Kampf berechnen (inoffizielles Fan-Werkzeug)" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script>
+    // Native-App-Gefühl: iOS-Safari ignoriert user-scalable=no — Zwei-Finger-
+    // und Doppeltipp-Zoom hier abfangen (touch-action in styles.css deckt den Rest ab).
+    (function () {
+      var stop = function (e) { e.preventDefault(); };
+      document.addEventListener('gesturestart', stop, { passive: false });
+      document.addEventListener('gesturechange', stop, { passive: false });
+      document.addEventListener('dblclick', stop, { passive: false });
+    })();
+  </script>
+  <title>W101 Schadensrechner</title>
+  <style>
+    #splash { position: fixed; inset: 0; background: #0b1020; display: flex; align-items: center; justify-content: center; z-index: 99997; transition: opacity .4s ease; }
+    #splash.fade-out { opacity: 0; pointer-events: none; }
+    #splash img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 0 48px rgba(255,140,60,.35); }
+    #err { display: none; position: fixed; inset: 0; z-index: 99999; background: #2a0d14; color: #ffd9de; font: 15px system-ui; padding: 24px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <div id="splash"><img src="./icons/icon-192.png" alt="" /></div>
+  <div id="app"></div>
+  <div id="err"></div>
+  <script>
+    // Fataler Boot-Fehler: sichtbar machen statt schwarzem Bildschirm.
+    function w1sIsBenign(msg) { return /ResizeObserver loop/i.test(String(msg || '')); }
+    window.addEventListener('error', function (e) {
+      if (w1sIsBenign(e.message) || document.querySelector('.app')) return;
+      var el = document.getElementById('err'); el.style.display = 'block';
+      el.textContent = 'Fehler beim Start: ' + e.message + ' — bitte App neu öffnen.';
+    });
+  </script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

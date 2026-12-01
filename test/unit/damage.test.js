@@ -1,0 +1,109 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { curve, outgoingFactor, incomingFactor, computeHit, evaluate, baseValues, verdict, modApplies, DEFAULT_CURVE } from '../../js/damage.js';
+
+describe('Grenzkurve (Final Bastion, PvE)', () => {
+  test('linear bis zum Knick: 1 Punkt = 1 %', () => {
+    assert.equal(curve(0, DEFAULT_CURVE.dmg), 0);
+    assert.equal(curve(100, DEFAULT_CURVE.dmg), 1);
+    assert.equal(curve(150, DEFAULT_CURVE.dmg), 1.5);
+    assert.equal(curve(80, DEFAULT_CURVE.res), 0.8);
+  });
+  test('danach abnehmend, stetig und unter der Grenze', () => {
+    const at = curve(150.0001, DEFAULT_CURVE.dmg);
+    assert.ok(Math.abs(at - 1.5) < 1e-4, 'stetig am Knick');
+    assert.ok(curve(200, DEFAULT_CURVE.dmg) < 2.0 && curve(200, DEFAULT_CURVE.dmg) > 1.5);
+    assert.ok(curve(400, DEFAULT_CURVE.dmg) < DEFAULT_CURVE.dmg.L);
+    assert.ok(curve(5000, DEFAULT_CURVE.dmg) <= DEFAULT_CURVE.dmg.L);
+    assert.ok(curve(220, DEFAULT_CURVE.dmg) - curve(200, DEFAULT_CURVE.dmg) < 0.2, 'weniger als 1 % je Punkt');
+  });
+  test('Referenzwert des Final-Bastion-Rechners (Schaden 200 → 2,77270)', () => {
+    // calculate.js: 1 + magic(200, 2, 190, -40)
+    const f = outgoingFactor(200);
+    assert.equal(f.toFixed(5), '2.77270');
+  });
+  test('Pierce zieht vor der Kurve vom Resist ab, nie unter 0', () => {
+    assert.equal(incomingFactor(50, 20), 0.7);
+    assert.equal(incomingFactor(20, 50), 1);
+    assert.equal(incomingFactor(0, 0), 1);
+  });
+  test('negativer Resist = Schwäche des Ziels, Pierce wirkt nicht', () => {
+    assert.equal(incomingFactor(-20, 30), 1.2);
+  });
+});
+
+describe('Rundungsregel: nach jedem Schritt abrunden', () => {
+  test('335 × 1,06 = 355 (nicht 355,1)', () => {
+    const h = computeHit(335, { school: 'fire', mods: [{ kind: 'blade', pct: 6, school: 'any' }] });
+    assert.equal(h.steps.at(-1).value, 355);
+    assert.equal(h.normal, 355);
+  });
+  test('jeder Zwischenschritt ist ganzzahlig', () => {
+    const h = computeHit(415, { school: 'storm', enchant: 100, caster: { damage: 87, pierce: 20 },
+      mods: [{ kind: 'blade', pct: 35, school: 'storm' }, { kind: 'trap', pct: 25, school: 'any' }],
+      target: { resist: 30 } });
+    for (const s of h.steps) assert.equal(s.value, Math.floor(s.value));
+  });
+  test('Gleitkomma-Rest kostet keinen Punkt (100 × 1,15 = 115)', () => {
+    const h = computeHit(100, { school: 'fire', mods: [{ kind: 'blade', pct: 15 }] });
+    assert.equal(h.normal, 115);
+  });
+});
+
+describe('Reihenfolge', () => {
+  test('zuletzt gespielte Klinge wirkt zuerst (Rundung macht den Unterschied)', () => {
+    const a = computeHit(333, { school: 'fire', mods: [{ kind: 'blade', pct: 35, name: 'A' }, { kind: 'blade', pct: 10, name: 'B' }] });
+    const names = a.steps.filter((s) => s.key === 'blade').map((s) => s.name);
+    assert.deepEqual(names, ['B', 'A']);
+  });
+  test('Ausrüstung vor Klingen, Klingen vor Global, Fallen danach, Resist am Ende', () => {
+    const h = computeHit(500, { school: 'fire', enchant: 100, caster: { damage: 50, flat: 10 },
+      mods: [{ kind: 'trap', pct: 25 }, { kind: 'global', pct: 25 }, { kind: 'blade', pct: 35 }, { kind: 'aura', pct: 15 }],
+      target: { resist: 20 } });
+    assert.deepEqual(h.steps.map((s) => s.key), ['base', 'enchant', 'gear', 'flat', 'aura', 'blade', 'global', 'trap', 'resist']);
+  });
+  test('falsche Schule wird übergangen', () => {
+    const h = computeHit(100, { school: 'ice', mods: [{ kind: 'blade', pct: 35, school: 'fire' }] });
+    assert.equal(h.normal, 100);
+    assert.ok(modApplies({ school: ['ice', 'fire'] }, 'ice'));
+  });
+  test('Schilde senken, Krit verdoppelt am Schluss', () => {
+    const h = computeHit(400, { school: 'fire', mods: [{ kind: 'shield', pct: -70 }] });
+    assert.equal(h.normal, 120);
+    assert.equal(h.crit, 240);
+  });
+});
+
+describe('Auswertung', () => {
+  test('Spanne mit Schritt 5, sonst 1', () => {
+    assert.deepEqual(baseValues(405, 420), [405, 410, 415, 420]);
+    assert.equal(baseValues(101, 104).length, 4);
+    assert.deepEqual(baseValues(300), [300]);
+  });
+  test('Min/Durchschnitt/Max normal und kritisch', () => {
+    const r = evaluate({ school: 'fire', min: 400, max: 500 }, { mods: [] });
+    assert.deepEqual([r.normal.min, r.normal.avg, r.normal.max], [400, 450, 500]);
+    assert.deepEqual([r.crit.min, r.crit.max], [800, 1000]);
+  });
+  test('Ampel gegen Gegner-HP', () => {
+    const r = evaluate({ school: 'fire', min: 400, max: 500 }, { mods: [] }, { hp: 450 });
+    assert.equal(r.hp.normal.state, 'maybe');
+    assert.equal(r.hp.crit.state, 'sure');
+    assert.equal(evaluate({ school: 'fire', min: 400, max: 500 }, {}, { hp: 1100 }).hp.crit.state, 'no');
+    assert.deepEqual(verdict([1, 2, 3, 4], 3), { state: 'maybe', chance: 0.5 });
+  });
+  test('DoT getrennt, je Runde abgerundet, Verzauberung nur auf den Direktschaden', () => {
+    const r = evaluate({ school: 'fire', min: 100, max: 100, dot: { total: 301, rounds: 3 } }, { enchant: 100 });
+    assert.equal(r.normal.avg, 200);
+    assert.deepEqual([r.dot.total, r.dot.perRound], [301, 100]);
+  });
+  test('reiner DoT bekommt die Verzauberung', () => {
+    const r = evaluate({ school: 'fire', min: 0, max: 0, dot: { total: 300, rounds: 3 } }, { enchant: 90 });
+    assert.equal(r.normal, null);
+    assert.equal(r.dot.total, 390);
+  });
+  test('X-Pip-Zauber: Schaden je Pip', () => {
+    const r = evaluate({ school: 'storm', min: 100, max: 100, perPip: true }, {}, { pips: 5 });
+    assert.equal(r.normal.avg, 500);
+  });
+});
