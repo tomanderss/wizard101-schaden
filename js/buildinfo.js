@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.9';
-export const BUILD_HASH = '423c791';
+export const BUILD      = '0.10';
+export const BUILD_HASH = '706b512';
 
 export const CHANGELOG = [
+  {
+    "version": "0.10",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export gezielt und langsam: Schulen oder einzelne Zauber auswählen, eine Seite alle 3 Sekunden, bei einer Sperre des Wikis sofort aufhören und später weitermachen — das Wiki blockt Massenabrufe"
+    ]
+  },
   {
     "version": "0.9",
     "date": "01.12.2026",
