@@ -1,5 +1,0 @@
-Neues Design: dunkel, klar und futuristisch, Akzentfarbe folgt der gewählten Schule, weiche Übergänge und mitlaufende Zahlen
-Ein einziges Ergebnis statt zwei Spalten: Schaden, Durchschnitt, kritischer Treffer, Gesamtfaktor, Schaden über Zeit und Urteil gegen die Gegner-HP auf einen Blick
-Eigene Karten: Pips einstellbar (auch X-Pip-Zauber)
-Kartenbilder: eigenes Bild (z. B. Screenshot) für jede Karte hochladen — erscheint im Rechner und in der Kartenübersicht
-Rechnung rundet jetzt nach jedem Schritt kaufmännisch (ab ,5 auf) statt immer abzurunden
