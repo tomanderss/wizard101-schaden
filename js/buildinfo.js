@@ -1,8 +1,19 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.12';
-export const BUILD_HASH = '3e0cf5a';
+export const BUILD      = '0.13';
+export const BUILD_HASH = '5c79035';
 
 export const CHANGELOG = [
+  {
+    "version": "0.13",
+    "date": "01.12.2026",
+    "changes": [
+      "Neues Design: dunkel, klar und futuristisch, Akzentfarbe folgt der gewählten Schule, weiche Übergänge und mitlaufende Zahlen",
+      "Ein einziges Ergebnis statt zwei Spalten: Schaden, Durchschnitt, kritischer Treffer, Gesamtfaktor, Schaden über Zeit und Urteil gegen die Gegner-HP auf einen Blick",
+      "Eigene Karten: Pips einstellbar (auch X-Pip-Zauber)",
+      "Kartenbilder: eigenes Bild (z. B. Screenshot) für jede Karte hochladen — erscheint im Rechner und in der Kartenübersicht",
+      "Rechnung rundet jetzt nach jedem Schritt kaufmännisch (ab ,5 auf) statt immer abzurunden"
+    ]
+  },
   {
     "version": "0.12",
     "date": "01.12.2026",
