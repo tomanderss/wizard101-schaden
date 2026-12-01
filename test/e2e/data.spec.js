@@ -62,6 +62,7 @@ test('eigene Schadenskarte aus der leeren Suche heraus', async ({ page }) => {
   await page.locator('.card-btn').click();
   await page.locator('.empty .btn').click();
   await page.locator('.form-name').fill('Testzauber');
+  await page.locator('.dmg-mode button', { hasText: 'Spanne' }).click();
   await page.locator('.form-min').fill('400');
   await page.locator('.form-max').fill('500');
   await page.locator('.save-form').click();
@@ -118,4 +119,42 @@ test('Update-Prüfung: wartet auf die Installation und zeigt den Hinweis', async
   await page.locator('.version').click();
   await expect(page.locator('.update-banner')).toBeVisible();
   await expect(page.locator('.update-banner')).toContainText('Neue Version bereit');
+});
+
+test('Eigene Karte: fester Schaden ohne DoT, später bearbeiten (Spanne + DoT) und löschen', async ({ page }) => {
+  await open(page, { cards: { cards: [] } });
+  await openSettings(page, 'cards');
+  await page.locator('.btn', { hasText: 'Eigene Karte anlegen' }).click();
+  await expect(page.locator('.form-max')).toHaveCount(0);
+  await expect(page.locator('.form-dot')).toHaveCount(0);
+  await page.locator('.form-name').fill('Mein Hai');
+  await page.locator('.form-min').fill('425');
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row .pick-sub')).toContainText('425');
+  await page.locator('.browse-row .edit-btn').click();
+  await expect(page.locator('.sheet-head b')).toHaveText('Karte bearbeiten');
+  await expect(page.locator('.form-min')).toHaveValue('425');
+  await page.locator('.dmg-mode button', { hasText: 'Spanne' }).click();
+  await page.locator('.form-max').fill('475');
+  await page.locator('.dot-toggle input').check();
+  await page.locator('.form-dot').fill('300');
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row')).toHaveCount(1);
+  await expect(page.locator('.browse-row .pick-sub')).toContainText('425–475 + 300 über 3 Runden');
+  await page.locator('.browse-row .edit-btn').click();
+  page.once('dialog', (d) => d.accept());
+  await page.locator('.delete-form').click();
+  await expect(page.locator('.browse-row')).toHaveCount(0);
+});
+
+test('Eigener Schild: Vorzeichen automatisch negativ', async ({ page }) => {
+  await open(page, { cards: { cards: [] } });
+  await openSettings(page, 'cards');
+  await page.locator('.bk-shield').click();
+  await page.locator('.btn', { hasText: 'Eigene Karte anlegen' }).click();
+  await expect(page.locator('.pct-sign')).toHaveText('−');
+  await page.locator('.form-name').fill('Turmschild');
+  await page.locator('.form-pct').fill('50');
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row .pick-sub')).toContainText('-50 %');
 });

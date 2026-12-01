@@ -41,6 +41,7 @@ test('Boss-Boost und Resist mit 5-%-Stepper', async ({ page }) => {
 test('Spanne im Schnellmodus und Ampel gegen HP', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('400');
+  await page.locator('.range-toggle').click();
   await page.locator('.base-max').fill('500');
   await page.locator('.hp-input').fill('450');
   await expect(page.locator('.res-normal')).toHaveText('400 – 500');
@@ -74,7 +75,9 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await page.locator('.dmg-fire').blur();
   await page.locator('.back-btn').click();
   await pickCard(page, 'feuerdrache');
-  await page.locator('.enchant-row .chip', { hasText: 'Strong' }).click();
+  await page.locator('.enchant-btn').click();
+  await page.locator('.pick', { hasText: 'Strong' }).click();
+  await expect(page.locator('.enchant-btn b')).toHaveText('Strong +100');
   await expect(page.locator('.res-normal')).toHaveText('680 – 760');
   await addModCard(page, 'blade', 'feuerklinge');
   await addModCard(page, 'trap', 'feint');
@@ -148,3 +151,20 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     }
   });
 }
+
+test('Grundschaden: fester Wert ist Standard, Spanne nur auf Wunsch', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.base-max')).toHaveCount(0);
+  await page.locator('.base-input').fill('500');
+  await page.locator('.range-toggle').click();
+  await page.locator('.base-max').fill('600');
+  await expect(page.locator('.res-normal')).toHaveText('500 – 600');
+  await page.locator('.range-toggle').click();
+  await expect(page.locator('.res-normal')).toHaveText('500');
+});
+
+test('Erklärung zur gewählten Multiplikator-Art', async ({ page }) => {
+  await open(page);
+  await page.locator('.seg.kinds .qk-trap').click();
+  await expect(page.locator('.kind-hint').filter({ hasText: 'Gegner' }).first()).toContainText('mehr Schaden');
+});
