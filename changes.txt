@@ -1,1 +1,0 @@
-Wiki-Export: das Wiki sperrt den Quelltext (HTTP 403) — das Lesezeichen liest jetzt automatisch die normalen Wiki-Seiten (3 parallel, bremst bei Sperren selbst ab) und macht beim gespeicherten Stand weiter
