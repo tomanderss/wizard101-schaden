@@ -1,5 +1,11 @@
 // app.js — Vue-3-App (ESM, kein Build-Schritt). Ein reaktives `state` für
 // alle Screens; die Rechnung selbst steckt rein in damage.js.
+//
+// Aufbau (Nutzerwunsch „übersichtlich wie Coop Number Games"):
+//   Startbildschirm = SCHNELLRECHNER: Profil wählen, Angriff (Grundschaden
+//   ODER Karte), Schnell-Multiplikatoren in 5-%-Schritten, Gegner (HP,
+//   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
+//   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
 import { evaluate, SCHOOLS, DEFAULT_CURVE } from './damage.js';
 import { KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
@@ -12,78 +18,122 @@ import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 
 const { KEYS } = Store;
-const SIDE_KINDS = { self: ['blade', 'weakness', 'aura'], field: ['global'], target: ['trap', 'shield', 'targetAura'] };
-const SIDE_TITLE = { self: 'Bei dir', field: 'Global', target: 'Gegner' };
+/** Schnell-Multiplikatoren: Art, Vorzeichen, Seite. */
+const QUICK_KINDS = [
+  { kind: 'blade', label: 'Klinge', sign: 1 },
+  { kind: 'trap', label: 'Falle', sign: 1 },
+  { kind: 'global', label: 'Global', sign: 1 },
+  { kind: 'aura', label: 'Aura', sign: 1 },
+  { kind: 'shield', label: 'Schild', sign: -1 },
+  { kind: 'weakness', label: 'Schwäche', sign: -1 },
+];
+const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 100
+const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield'];
 const STEP_LABEL = {
   base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Flacher Schaden',
   aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', targetAura: 'Aura Gegner',
   trap: 'Falle', shield: 'Schild', flatResist: 'Flacher Resist', resist: 'Resist − Pierce',
 };
 const SOURCE_LABEL = { treasure: 'Schatzkarte', item: 'Item-Karte', pet: 'Begleiter', custom: 'Eigene' };
+const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'enchant'];
+const SETTINGS_TABS = [{ id: 'profile', label: 'Profil' }, { id: 'cards', label: 'Karten' }, { id: 'data', label: 'Daten' }, { id: 'formula', label: 'Formel' }];
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('de-DE'));
 
 function defaultCombat() {
-  return { cardId: null, school: null, pips: 7, enchant: null, mods: [], hp: '', resist: '', flatResist: '' };
+  return {
+    mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
+    baseMin: '', baseMax: '', cardId: null, school: null, pips: 7, enchant: null,
+    mods: [], quickKind: 'blade',
+    hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
+  };
+}
+/** Gespeicherte Auswahl laden; ältere Stände (resist als Vorzeichen-Zahl) übernehmen. */
+function loadCombat() {
+  const c = { ...defaultCombat(), ...(Store.load(KEYS.COMBAT, {}) || {}) };
+  if (c.resist !== undefined && c.resistVal === '') {
+    const r = Number(c.resist) || 0;
+    c.resistMode = r < 0 ? 'boost' : 'resist'; c.resistVal = r ? String(Math.abs(r)) : '';
+  }
+  delete c.resist;
+  if (c.cardId && !c.mode) c.mode = 'card';
+  return c;
 }
 
 const state = reactive({
   screen: 'calc',
+  settingsTab: 'profile',
   profiles: Store.loadProfiles(),
   activeId: Store.load(KEYS.ACTIVE, null),
   settings: Store.loadSettings(),
-  combat: { ...defaultCombat(), ...(Store.load(KEYS.COMBAT, {}) || {}) },
+  combat: loadCombat(),
   bundled: [], bundledMeta: null,
   imported: Store.load(KEYS.IMPORTED, null),
   custom: Store.load(KEYS.CUSTOM, []) || [],
-  picker: null,       // { mode: 'card'|'mod'|'enchant', side, query, kind, pct, school }
+  browse: { query: '', kind: 'damage', school: null },
+  picker: null,       // { mode: 'card'|'mod'|'enchant', kind, query, schoolFilter }
   form: null,         // eigene Karte anlegen
   toast: '', toastKey: 0,
   whatsNew: [],
   showSteps: false,
   busy: '',
-  editSchool: null,
   updateReady: false,
-  ready: false,      // Kartendaten geladen (Tests warten darauf)
+  ready: false,       // Kartendaten geladen (Tests warten darauf)
 });
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
 
 const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom));
 const byId = computed(() => new Map(allCards.value.map((c) => [c.id, c])));
-const profile = computed(() => state.profiles.find((p) => p.id === state.activeId) || state.profiles[0]);
-const card = computed(() => byId.value.get(state.combat.cardId) || null);
-/** Die Schule, deren Werte zählen: die der Karte; Schatten/Astral = wählbar. */
-const school = computed(() => {
-  const c = card.value;
-  if (c && SCHOOLS.includes(c.school)) return c.school;
-  return state.combat.school || profile.value.school;
+const counts = computed(() => {
+  const o = {};
+  for (const c of allCards.value) o[c.kind] = (o[c.kind] || 0) + 1;
+  return o;
 });
-const needsSchoolChoice = computed(() => !!card.value && !SCHOOLS.includes(card.value.school));
+const profile = computed(() => state.profiles.find((p) => p.id === state.activeId) || state.profiles[0]);
+const card = computed(() => (state.combat.mode === 'card' ? byId.value.get(state.combat.cardId) || null : null));
+/** Die Schule, deren Werte zählen: bei einer Karte deren Schule (Schatten/Astral
+ *  wählbar), im Schnellmodus die gewählte bzw. die Hauptschule des Profils. */
+const schoolLocked = computed(() => !!card.value && SCHOOLS.includes(card.value.school));
+const school = computed(() => (schoolLocked.value ? card.value.school : state.combat.school || profile.value.school));
 const stats = computed(() => profile.value.stats[school.value] || { damage: 0, flat: 0, pierce: 0 });
 const enchant = computed(() => (state.combat.enchant ? byId.value.get(state.combat.enchant) || null : null));
 const enchantList = computed(() => allCards.value.filter((c) => c.kind === 'enchant').sort((a, b) => (a.flat || 0) - (b.flat || 0)));
+const resistValue = computed(() => {
+  const v = Math.abs(Number(String(state.combat.resistVal).replace(',', '.')) || 0);
+  return state.combat.resistMode === 'boost' ? -v : v;
+});
+/** Die Karte, die gerechnet wird: echte Karte oder der eingetippte Grundschaden. */
+const attack = computed(() => {
+  if (state.combat.mode === 'card') return card.value;
+  const min = Math.max(0, Math.round(Number(state.combat.baseMin) || 0));
+  const maxIn = Math.round(Number(state.combat.baseMax) || 0);
+  if (!min) return null;
+  return { id: 'quick', kind: 'damage', school: school.value, min, max: Math.max(min, maxIn || min) };
+});
+const sortedMods = computed(() => state.combat.mods.slice().sort((a, b) => MOD_ORDER.indexOf(a.kind) - MOD_ORDER.indexOf(b.kind)));
 
 const result = computed(() => {
-  if (!card.value) return null;
+  if (!attack.value) return null;
   const ctx = {
     school: school.value,
     enchant: enchant.value?.flat || 0,
     caster: stats.value,
     mods: state.combat.mods,
-    target: { resist: Number(state.combat.resist) || 0, flatResist: Number(state.combat.flatResist) || 0 },
+    target: { resist: resistValue.value, flatResist: Number(state.combat.flatResist) || 0 },
     curve: state.settings.curve,
     critMult: profile.value.critMult,
   };
-  try { return evaluate(card.value, ctx, { hp: Number(state.combat.hp) || 0, pips: state.combat.pips }); }
+  try { return evaluate(attack.value, ctx, { hp: Number(state.combat.hp) || 0, pips: state.combat.pips }); }
   catch (e) { log('error', 'Rechnung fehlgeschlagen', e); return null; }
 });
 
 const pickerResults = computed(() => {
   const p = state.picker;
   if (!p) return [];
-  if (p.mode === 'card') return searchCards(allCards.value, p.query, { kinds: ['damage'], school: p.schoolFilter, limit: 80 });
-  if (p.mode === 'enchant') return searchCards(allCards.value, p.query, { kinds: ['enchant'], limit: 40 });
-  return searchCards(allCards.value, p.query, { kinds: SIDE_KINDS[p.side], school: p.allSchools ? null : school.value, limit: 80 });
+  if (p.mode === 'card') return searchCards(allCards.value, p.query, { kinds: ['damage'], school: p.schoolFilter, limit: 100 });
+  if (p.mode === 'enchant') return searchCards(allCards.value, p.query, { kinds: ['enchant'], limit: 60 });
+  return searchCards(allCards.value, p.query, { kinds: [p.kind], limit: 100 });
 });
+const browseResults = computed(() => searchCards(allCards.value, state.browse.query, { kinds: [state.browse.kind], school: state.browse.school, limit: 300 }));
 
 // ── Persistenz ────────────────────────────────────────────────────────────────
 let combatTimer = null;
@@ -97,60 +147,70 @@ watch(() => state.settings, () => Store.save(KEYS.SETTINGS, state.settings), { d
 watch(() => state.custom, () => Store.save(KEYS.CUSTOM, state.custom), { deep: true });
 function flushCombat() { clearTimeout(combatTimer); Store.save(KEYS.COMBAT, state.combat); }
 
-// ── Aktionen ──────────────────────────────────────────────────────────────────
+// ── Aktionen: Rechner ─────────────────────────────────────────────────────────
 function toast(msg) { state.toast = msg; state.toastKey++; const k = state.toastKey; setTimeout(() => { if (state.toastKey === k) state.toast = ''; }, 2600); }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-function openPicker(mode, side = null) {
-  state.picker = { mode, side, query: '', kind: side ? SIDE_KINDS[side][0] : null, pct: '', school: 'any', allSchools: false, schoolFilter: null };
+function setMode(m) { state.combat.mode = m; }
+function selectProfile(id) { state.activeId = id; state.combat.school = null; }
+function addQuick(pct) {
+  const q = QUICK_KINDS.find((k) => k.kind === state.combat.quickKind) || QUICK_KINDS[0];
+  state.combat.mods.push({ uid: uid(), cardId: null, name: q.label, kind: q.kind, pct: q.sign * pct, school: 'any', side: MOD_SIDE[q.kind] });
+}
+function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.uid !== id); }
+function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
+function clearMods() { state.combat.mods = []; }
+function resetAll() { Object.assign(state.combat, defaultCombat()); flushCombat(); toast('Zurückgesetzt'); }
+function stepResist(d) {
+  const v = Math.max(0, (Number(String(state.combat.resistVal).replace(',', '.')) || 0) + d);
+  state.combat.resistVal = v ? String(v) : '';
+}
+
+function openPicker(mode, kind = null) {
+  state.picker = { mode, kind, query: '', schoolFilter: null };
   nextTick(() => document.querySelector('.picker-search input')?.focus());
 }
 function closePicker() { state.picker = null; }
-
-function pickCard(c) {
-  state.combat.cardId = c.id;
-  if (c.perPip && !state.combat.pips) state.combat.pips = 7;
-  closePicker();
-}
+function pickCard(c) { state.combat.mode = 'card'; state.combat.cardId = c.id; closePicker(); }
 function pickEnchant(c) { state.combat.enchant = c ? c.id : null; closePicker(); }
-function addMod(c) {
-  const side = state.picker?.side;
-  state.combat.mods.push({ uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: side || MOD_SIDE[c.kind] });
+function addModCard(c) {
+  state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
   closePicker();
 }
-function addCustomMod() {
-  const p = state.picker;
-  const pct = Number(String(p.pct).replace(',', '.'));
-  if (!pct) { toast('Bitte einen Prozentwert eingeben'); return; }
-  const kind = p.kind;
-  state.combat.mods.push({ uid: Date.now().toString(36), cardId: null, name: `${KINDS[kind]} ${pct > 0 ? '+' : ''}${pct} %`, kind, pct, school: p.school, side: p.side });
-  closePicker();
+/** Aus der Kartenübersicht direkt in den Rechner übernehmen. */
+function useCard(c) {
+  if (c.kind === 'damage') { state.combat.mode = 'card'; state.combat.cardId = c.id; }
+  else if (c.kind === 'enchant') state.combat.enchant = c.id;
+  else state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
+  state.screen = 'calc';
+  toast(`${displayName(c)} übernommen`);
 }
-function removeMod(uid) { state.combat.mods = state.combat.mods.filter((m) => m.uid !== uid); }
-function modsOf(side) { return state.combat.mods.filter((m) => (m.side || MOD_SIDE[m.kind]) === side); }
-function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
-function clearRound() { state.combat.mods = []; toast('Buffs geleert'); }
-function resetAll() { Object.assign(state.combat, defaultCombat()); flushCombat(); }
 
-function openForm() { state.form = { kind: 'damage', name: '', school: school.value, min: '', max: '', dotTotal: '', dotRounds: 3, pct: '', flat: '' }; closePicker(); }
+// ── Eigene Karten ─────────────────────────────────────────────────────────────
+function openForm(kind = 'damage') { state.form = { kind, name: '', school: kind === 'damage' ? school.value : 'any', min: '', max: '', dotTotal: '', dotRounds: 3, pct: '', flat: '' }; closePicker(); }
 function saveForm() {
-  const c = makeCustom(state.form);
+  const f = state.form;
+  if (!String(f.name).trim()) { toast('Bitte einen Namen eingeben'); return; }
+  if (f.kind === 'damage' && !(Number(f.min) > 0) && !(Number(f.dotTotal) > 0)) { toast('Bitte Schaden eingeben'); return; }
+  if (!['damage', 'enchant'].includes(f.kind) && !Number(String(f.pct).replace(',', '.'))) { toast('Bitte einen Prozentwert eingeben'); return; }
+  const c = makeCustom({ ...f, pct: String(f.pct).replace(',', '.') });
   state.custom.push(c);
   log('app', 'Eigene Karte angelegt', { kind: c.kind });
-  if (c.kind === 'damage') state.combat.cardId = c.id;
-  else if (c.kind === 'enchant') state.combat.enchant = c.id;
   state.form = null;
-  toast('Gespeichert');
+  toast(`„${c.name}" gespeichert`);
 }
 function deleteCustom(id) {
+  if (!confirm('Eigene Karte löschen?')) return;
   state.custom = state.custom.filter((c) => c.id !== id);
   if (state.combat.cardId === id) state.combat.cardId = null;
   if (state.combat.enchant === id) state.combat.enchant = null;
 }
 
-// Profile
+// ── Profile ───────────────────────────────────────────────────────────────────
 function addProfile() {
   const p = Store.newProfile('Zauberer ' + (state.profiles.length + 1), profile.value.school);
-  state.profiles.push(p); state.activeId = p.id; state.editSchool = p.school;
+  state.profiles.push(p); state.activeId = p.id;
+  toast('Profil angelegt');
 }
 function deleteProfile(id) {
   if (state.profiles.length < 2) { toast('Mindestens ein Profil bleibt'); return; }
@@ -159,18 +219,19 @@ function deleteProfile(id) {
   if (state.activeId === id) state.activeId = state.profiles[0].id;
 }
 function copyStatsToAll() {
-  const src = profile.value.stats[state.editSchool || profile.value.school];
+  const src = profile.value.stats[profile.value.school];
   for (const s of SCHOOLS) profile.value.stats[s] = { ...src };
-  toast('Werte für alle Schulen übernommen');
+  toast(`Werte von ${schoolName(profile.value.school)} für alle Schulen übernommen`);
 }
 function numInput(obj, key, ev) { const v = Number(String(ev.target.value).replace(',', '.')); obj[key] = Number.isFinite(v) ? v : 0; }
 
-// Einstellungen / Daten
+// ── Daten ─────────────────────────────────────────────────────────────────────
 function resetCurve() { state.settings.curve = JSON.parse(JSON.stringify(DEFAULT_CURVE)); toast('Formel-Konstanten zurückgesetzt'); }
 async function exportBackup() {
   flushCombat();
-  log('storage', 'Sicherung exportiert');
-  await Store.downloadJson(Store.collectBackup(), `w101-schaden-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
+  const b = Store.collectBackup();
+  log('storage', 'Sicherung exportiert', { keys: Object.keys(b.data).length });
+  await Store.downloadJson(b, `w101-schaden-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
 }
 async function importFile(ev) {
   const file = ev.target.files && ev.target.files[0];
@@ -181,8 +242,9 @@ async function importFile(ev) {
   try {
     const data = await Store.readFileAsJson(file);
     if (data.kind === Store.BACKUP_KIND) {
-      Store.applyBackup(data);
-      log('storage', 'Sicherung eingespielt');
+      if (!confirm('Sicherung einspielen? Der aktuelle Stand wird komplett ersetzt.')) return;
+      const r = Store.applyBackup(data);
+      log('storage', 'Sicherung eingespielt', r);
       location.reload();
       return;
     }
@@ -219,7 +281,7 @@ async function copyBookmarklet() {
   catch { prompt('Code kopieren:', code); }
 }
 
-// Update / Was ist neu
+// ── Update / Was ist neu ──────────────────────────────────────────────────────
 let swReg = null;
 async function checkForUpdate() {
   if (!swReg) { toast('Kein Service Worker aktiv'); return; }
@@ -259,64 +321,80 @@ function verdictText(v, r) {
   if (!v) return '';
   if (v.state === 'sure') return 'Reicht sicher';
   if (v.state === 'maybe') return `Reicht zu ${Math.round(v.chance * 100)} %`;
-  return `Reicht nicht (fehlen ${fmt(Number(state.combat.hp) - r.max)})`;
+  return `Fehlen ${fmt(Number(state.combat.hp) - r.max)}`;
 }
 function stepText(s) {
   const label = STEP_LABEL[s.key] || s.key;
   const how = s.factor ? `× ${s.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}` : s.add ? `${s.add > 0 ? '+' : '−'} ${fmt(Math.abs(s.add))}` : '';
-  return { label: s.name ? `${label}: ${s.name}` : label, how, value: fmt(s.value) };
+  return { label: s.name && s.name !== label ? `${label}: ${s.name}` : label, how, value: fmt(s.value) };
 }
+const modLabel = (m) => (m.cardId ? m.name : (QUICK_KINDS.find((q) => q.kind === m.kind)?.label || KINDS[m.kind]));
 
 const App = {
   setup() {
     return {
-      state, profile, card, school, stats, result, enchant, enchantList, pickerResults, needsSchoolChoice,
-      SCHOOLS, KINDS, SIDE_KINDS, SIDE_TITLE, SOURCE_LABEL, BUILD,
-      ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText,
-      openPicker, closePicker, pickCard, pickEnchant, addMod, addCustomMod, removeMod, modsOf, modActive, clearRound, resetAll,
+      state, profile, card, attack, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
+      SCHOOLS, KINDS, QUICK_KINDS, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
+      ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
+      setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
+      openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
   },
   template: `
-<div class="app" :data-school="school">
-  <!-- ═══════════ RECHNER ═══════════ -->
+<div class="app">
+  <!-- ═══════════ SCHNELLRECHNER (Startbildschirm) ═══════════ -->
   <section v-if="state.screen==='calc'" class="screen calc">
     <header class="topbar">
-      <button class="profile-chip" @click="state.screen='profiles'; state.editSchool=school" aria-label="Profil">
-        <span class="pc-ic" v-html="ic('user', 18)"></span>
-        <span class="pc-name">{{ profile.name }}</span>
-        <span class="pc-stats">{{ stats.damage }} % · Pierce {{ stats.pierce }} %</span>
-      </button>
-      <button class="icon-btn" @click="state.screen='settings'" aria-label="Einstellungen" v-html="ic('gear')"></button>
+      <div class="brand"><img src="./icons/icon-192.png" alt=""><b>Schadensrechner</b></div>
+      <button class="icon-btn settings-btn" @click="state.screen='settings'" aria-label="Einstellungen" v-html="ic('gear', 22)"></button>
     </header>
 
     <div class="calc-body">
-      <!-- Karte -->
+      <!-- Profil + Schule -->
       <div class="block">
-        <div class="block-title"><span v-html="ic('sword', 16)"></span>Karte</div>
-        <button class="card-btn" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
-          <template v-if="card">
-            <span class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 22)"></span>
-            <span class="cb-main">
-              <span class="cb-name">{{ displayName(card) }}</span>
-              <span class="cb-sub"><span v-if="card.de && card.en && card.de!==card.en">{{ card.en }} · </span>{{ card.pips === 'X' ? 'X' : card.pips }} Pips<span v-if="card.source && card.source!=='spell'"> · {{ SOURCE_LABEL[card.source] }}</span></span>
-              <span class="cb-dmg">{{ cardSummary(card) }}</span>
-            </span>
-          </template>
-          <span v-else class="cb-empty"><span v-html="ic('search', 20)"></span>Karte wählen (deutsch oder englisch)</span>
-        </button>
-        <div v-if="needsSchoolChoice" class="chip-row">
-          <span class="row-label">Schule</span>
-          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: school===s }]" @click="state.combat.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
+        <div class="chip-row profile-row">
+          <button v-for="p in state.profiles" :key="p.id" class="chip prof-chip" :class="['s-' + p.school, { on: p.id===state.activeId }]" @click="selectProfile(p.id)">
+            <span v-html="ic(p.school, 16)"></span>{{ p.name }}
+          </button>
         </div>
-        <div v-if="card && card.perPip" class="pips-row">
-          <span class="row-label">Pips</span>
-          <button class="step" @click="state.combat.pips=Math.max(1,state.combat.pips-1)">−</button>
-          <b class="pips-val">{{ state.combat.pips }}</b>
-          <button class="step" @click="state.combat.pips++">+</button>
+        <div class="chip-row school-row">
+          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: school===s }]" :disabled="schoolLocked && school!==s" @click="state.combat.school=s" v-html="ic(s, 18)" :aria-label="schoolName(s)"></button>
         </div>
+        <div class="stat-line"><b :class="'t-' + school">{{ schoolName(school) }}</b> · Schaden {{ fmt(stats.damage) }} % · Pierce {{ fmt(stats.pierce) }} %<span v-if="stats.flat"> · +{{ stats.flat }}</span> · Krit ×{{ String(profile.critMult).replace('.', ',') }}</div>
+      </div>
+
+      <!-- Angriff -->
+      <div class="block">
+        <div class="seg">
+          <button :class="{ on: state.combat.mode==='quick' }" @click="setMode('quick')">Grundschaden</button>
+          <button :class="{ on: state.combat.mode==='card' }" @click="setMode('card')">Karte</button>
+        </div>
+        <div v-if="state.combat.mode==='quick'" class="base-row">
+          <label class="field"><span>Schaden</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="z. B. 600" class="base-input"></label>
+          <label class="field"><span>bis (optional)</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="–" class="base-max"></label>
+        </div>
+        <template v-else>
+          <button class="card-btn" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
+            <template v-if="card">
+              <span class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 22)"></span>
+              <span class="cb-main">
+                <span class="cb-name">{{ displayName(card) }}</span>
+                <span class="cb-sub"><span v-if="card.de && card.en && card.de!==card.en">{{ card.en }} · </span>{{ card.pips }} Pips<span v-if="card.source && card.source!=='spell'"> · {{ SOURCE_LABEL[card.source] }}</span></span>
+                <span class="cb-dmg">{{ cardSummary(card) }}</span>
+              </span>
+            </template>
+            <span v-else class="cb-empty"><span v-html="ic('search', 20)"></span>Karte suchen (deutsch oder englisch)</span>
+          </button>
+          <div v-if="card && card.perPip" class="pips-row">
+            <span class="row-label">Pips</span>
+            <button class="step" @click="state.combat.pips=Math.max(1,state.combat.pips-1)">−</button>
+            <b class="pips-val">{{ state.combat.pips }}</b>
+            <button class="step" @click="state.combat.pips++">+</button>
+          </div>
+        </template>
         <div class="chip-row enchant-row">
           <span class="row-label">Verzauberung</span>
           <button class="chip" :class="{ on: !enchant }" @click="state.combat.enchant=null">keine</button>
@@ -325,32 +403,56 @@ const App = {
         </div>
       </div>
 
-      <!-- Buffs -->
-      <div class="block" v-for="side in ['self','field','target']" :key="side">
-        <div class="block-title"><span v-html="ic(side==='self' ? 'user' : side==='field' ? 'globe' : 'target', 16)"></span>{{ SIDE_TITLE[side] }}
-          <span v-if="side==='self'" class="hint">zuletzt gespielt wirkt zuerst</span></div>
+      <!-- Schnell-Multiplikatoren -->
+      <div class="block">
+        <div class="block-title">Multiplikatoren <span class="hint">antippen = hinzufügen</span></div>
         <div class="mod-row">
-          <button v-for="m in modsOf(side)" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :title="modActive(m) ? '' : 'Wirkt nicht auf ' + schoolName(school)">
+          <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
             <span class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
-            <span class="mod-name">{{ m.name }}</span>
+            <span class="mod-name">{{ modLabel(m) }}</span>
             <span class="mod-x" v-html="ic('x', 14)"></span>
           </button>
-          <button class="mod add" @click="openPicker('mod', side)" :aria-label="SIDE_TITLE[side] + ' hinzufügen'" v-html="ic('plus', 18)"></button>
+          <span v-if="!state.combat.mods.length" class="muted small">Noch keine — Art wählen und Prozent antippen.</span>
         </div>
-        <div v-if="side==='target'" class="enemy-grid">
-          <label class="field"><span>Leben</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="z. B. 12500" class="hp-input"></label>
-          <label class="field"><span>Resist % <i>(− = Boost)</i></span><input inputmode="text" v-model="state.combat.resist" placeholder="0" class="resist-input"></label>
-          <label class="field"><span>Flacher Resist</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0"></label>
+        <div class="seg kinds">
+          <button v-for="q in QUICK_KINDS" :key="q.kind" :class="['qk-' + q.kind, { on: state.combat.quickKind===q.kind }]" @click="state.combat.quickKind=q.kind">{{ q.label }}</button>
+        </div>
+        <div class="quick-grid" :class="'neg-' + (QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0)">
+          <button v-for="v in QUICK_STEPS" :key="v" class="qv" @click="addQuick(v)">{{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0 ? '−' : '+' }}{{ v }}</button>
+        </div>
+        <div class="row-actions">
+          <button class="link-btn" @click="openPicker('mod', state.combat.quickKind)"><span v-html="ic('search', 15)"></span> {{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).label }} aus Kartendaten</button>
+          <button v-if="state.combat.mods.length" class="link-btn danger" @click="clearMods">Alle entfernen</button>
         </div>
       </div>
 
-      <div class="round-actions">
-        <button class="btn ghost" @click="clearRound">Buffs leeren</button>
-        <button class="btn ghost" @click="resetAll">Alles zurücksetzen</button>
+      <!-- Gegner -->
+      <div class="block">
+        <div class="block-title">Gegner</div>
+        <div class="enemy-grid">
+          <label class="field"><span>Leben</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="z. B. 12500" class="hp-input"></label>
+          <div class="field">
+            <span>{{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }} gegen {{ schoolName(school) }}</span>
+            <div class="seg mini">
+              <button :class="{ on: state.combat.resistMode==='resist' }" @click="state.combat.resistMode='resist'">Resist</button>
+              <button :class="{ on: state.combat.resistMode==='boost' }" @click="state.combat.resistMode='boost'">Boost</button>
+            </div>
+            <div class="stepper">
+              <button class="step" @click="stepResist(-5)" aria-label="minus 5">−</button>
+              <input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input">
+              <span class="unit">%</span>
+              <button class="step" @click="stepResist(5)" aria-label="plus 5">+</button>
+            </div>
+          </div>
+        </div>
+        <details class="more"><summary>Flacher Resist</summary>
+          <label class="field"><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0"></label>
+        </details>
       </div>
+      <button class="btn ghost reset-btn" @click="resetAll">Alles zurücksetzen</button>
     </div>
 
-    <!-- Ergebnis -->
+    <!-- Ergebnis — live, immer sichtbar -->
     <footer class="result" :class="{ empty: !result }">
       <template v-if="result && result.normal">
         <div class="res-cols">
@@ -370,9 +472,9 @@ const App = {
       </template>
       <div v-if="result && result.dot" class="res-dot">
         Über Zeit: <b>{{ fmt(result.dot.perRound) }}</b> je Runde × {{ result.dot.rounds }} = {{ fmt(result.dot.total) }}
-        <span class="muted">(krit. {{ fmt(result.dot.critPerRound) }} je Runde)</span>
+        <span class="muted">(krit. {{ fmt(result.dot.critPerRound) }})</span>
       </div>
-      <div v-if="!result" class="res-empty">Karte wählen — das Ergebnis erscheint hier.</div>
+      <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
       <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ausblenden' : 'Rechenweg zeigen' }}</button>
       <ol v-if="result && state.showSteps" class="steps">
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
@@ -383,126 +485,171 @@ const App = {
     </footer>
   </section>
 
-  <!-- ═══════════ PROFILE ═══════════ -->
-  <section v-else-if="state.screen==='profiles'" class="screen profiles">
-    <header class="topbar"><button class="icon-btn" @click="state.screen='calc'" aria-label="Zurück" v-html="ic('back')"></button><h1>Profile</h1><span></span></header>
-    <div class="list">
-      <div v-for="p in state.profiles" :key="p.id" class="prof-row" :class="{ on: p.id===state.activeId }">
-        <button class="prof-pick" @click="state.activeId=p.id"><span class="school-dot" :class="'s-' + p.school" v-html="ic(p.school, 18)"></span>{{ p.name }}</button>
-        <button class="icon-btn small" @click="deleteProfile(p.id)" aria-label="Profil löschen" v-html="ic('trash', 18)"></button>
-      </div>
-      <button class="btn ghost" @click="addProfile"><span v-html="ic('plus', 16)"></span> Profil hinzufügen</button>
-    </div>
-    <div class="block">
-      <label class="field"><span>Name</span><input v-model="profile.name" maxlength="40" class="name-input"></label>
-      <div class="chip-row"><span class="row-label">Hauptschule</span>
-        <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: profile.school===s }]" @click="profile.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
-      </div>
-    </div>
-    <div class="block">
-      <div class="block-title">Werte je Schule <span class="hint">aus deinem Charakterfenster</span></div>
-      <div class="chip-row school-tabs">
-        <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: (state.editSchool||profile.school)===s }]" @click="state.editSchool=s">
-          <span v-html="ic(s, 16)"></span><small>{{ profile.stats[s].damage }}</small>
-        </button>
-      </div>
-      <div class="stat-grid" v-for="s in [state.editSchool || profile.school]" :key="s">
-        <div class="stat-title" :class="'t-' + s">{{ schoolName(s) }}</div>
-        <label class="field"><span>Schaden %</span><input inputmode="decimal" :value="profile.stats[s].damage" @change="numInput(profile.stats[s],'damage',$event)" class="dmg-input"></label>
-        <label class="field"><span>Pierce %</span><input inputmode="decimal" :value="profile.stats[s].pierce" @change="numInput(profile.stats[s],'pierce',$event)" class="pierce-input"></label>
-        <label class="field"><span>Flacher Schaden</span><input inputmode="numeric" :value="profile.stats[s].flat" @change="numInput(profile.stats[s],'flat',$event)"></label>
-      </div>
-      <button class="btn ghost" @click="copyStatsToAll">Diese Werte für alle Schulen übernehmen</button>
-      <label class="field"><span>Krit-Multiplikator (PvE meist 2)</span><input inputmode="decimal" :value="profile.critMult" @change="numInput(profile,'critMult',$event)"></label>
-    </div>
-  </section>
-
   <!-- ═══════════ EINSTELLUNGEN ═══════════ -->
-  <section v-else-if="state.screen==='settings'" class="screen settings">
-    <header class="topbar"><button class="icon-btn" @click="state.screen='calc'" aria-label="Zurück" v-html="ic('back')"></button><h1>Einstellungen</h1><span></span></header>
+  <section v-else class="screen settings">
+    <header class="topbar">
+      <button class="icon-btn back-btn" @click="state.screen='calc'" aria-label="Zurück" v-html="ic('back')"></button>
+      <h1>Einstellungen</h1><span class="icon-btn"></span>
+    </header>
+    <nav class="tabs">
+      <button v-for="t in SETTINGS_TABS" :key="t.id" class="tab" :class="['tab-' + t.id, { on: state.settingsTab===t.id }]" @click="state.settingsTab=t.id">{{ t.label }}</button>
+    </nav>
 
-    <div class="block">
-      <div class="block-title">Kartendaten</div>
-      <p class="muted">Ausgeliefert: {{ state.bundled.length }} · Importiert: {{ state.imported ? state.imported.cards.length : 0 }} · Eigene: {{ state.custom.length }}</p>
-      <p v-if="state.imported && state.imported.meta" class="muted small">Import vom {{ (state.imported.meta.exportedAt || state.imported.meta.importedAt || '').slice(0,10) }}</p>
-      <details class="howto">
-        <summary>Kartendaten aus dem Wiki holen</summary>
-        <ol>
+    <!-- Profil -->
+    <template v-if="state.settingsTab==='profile'">
+      <div class="block">
+        <div class="block-title">Deine Profile</div>
+        <div class="list">
+          <div v-for="p in state.profiles" :key="p.id" class="prof-row" :class="{ on: p.id===state.activeId }">
+            <button class="prof-pick" @click="state.activeId=p.id"><span class="school-dot" :class="'s-' + p.school" v-html="ic(p.school, 18)"></span>{{ p.name }}</button>
+            <button class="icon-btn small" @click="deleteProfile(p.id)" aria-label="Profil löschen" v-html="ic('trash', 18)"></button>
+          </div>
+        </div>
+        <button class="btn ghost add-profile" @click="addProfile"><span v-html="ic('plus', 16)"></span> Profil hinzufügen</button>
+      </div>
+      <div class="block">
+        <div class="block-title">Bearbeiten: {{ profile.name }}</div>
+        <label class="field"><span>Name</span><input v-model="profile.name" maxlength="40" class="name-input"></label>
+        <div class="field"><span>Hauptschule</span>
+          <div class="chip-row">
+            <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: profile.school===s }]" @click="profile.school=s" v-html="ic(s, 18)" :aria-label="schoolName(s)"></button>
+          </div>
+        </div>
+        <p class="muted small">Werte aus deinem Charakterfenster (Statistik). Gespeichert wird sofort.</p>
+        <table class="stat-table">
+          <thead><tr><th>Schule</th><th>Schaden %</th><th>Pierce %</th><th>Flach</th></tr></thead>
+          <tbody>
+            <tr v-for="s in SCHOOLS" :key="s" :class="'row-' + s">
+              <td><span class="t-cell" :class="'t-' + s"><span v-html="ic(s, 16)"></span>{{ schoolName(s) }}</span></td>
+              <td><input inputmode="decimal" :value="profile.stats[s].damage" @change="numInput(profile.stats[s],'damage',$event)" :class="'dmg-' + s"></td>
+              <td><input inputmode="decimal" :value="profile.stats[s].pierce" @change="numInput(profile.stats[s],'pierce',$event)" :class="'pierce-' + s"></td>
+              <td><input inputmode="numeric" :value="profile.stats[s].flat" @change="numInput(profile.stats[s],'flat',$event)"></td>
+            </tr>
+          </tbody>
+        </table>
+        <button class="btn ghost" @click="copyStatsToAll">Werte der Hauptschule für alle übernehmen</button>
+        <label class="field"><span>Krit-Multiplikator (PvE meist 2)</span><input inputmode="decimal" :value="profile.critMult" @change="numInput(profile,'critMult',$event)" class="crit-input"></label>
+      </div>
+    </template>
+
+    <!-- Karten -->
+    <template v-else-if="state.settingsTab==='cards'">
+      <div class="block">
+        <div class="block-title">Kartenübersicht <span class="hint">{{ fmt(state.bundled.length + (state.imported ? state.imported.cards.length : 0) + state.custom.length) }} Karten</span></div>
+        <label class="picker-search"><span v-html="ic('search', 18)"></span><input v-model="state.browse.query" placeholder="Suchen (deutsch oder englisch)" class="browse-search"></label>
+        <div class="chip-row">
+          <button v-for="k in BROWSE_KINDS" :key="k" class="chip" :class="['bk-' + k, { on: state.browse.kind===k }]" @click="state.browse.kind=k">{{ KINDS[k] }} <small>{{ counts[k] || 0 }}</small></button>
+        </div>
+        <div class="chip-row">
+          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: state.browse.school===s }]" @click="state.browse.school = state.browse.school===s ? null : s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
+        </div>
+        <div class="browse-list">
+          <div v-for="c in browseResults" :key="c.id" class="pick browse-row">
+            <span class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
+            <span class="pick-main">
+              <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small></span>
+              <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span><span v-if="c.kind==='damage'">{{ c.pips }} Pips · </span>{{ cardSummary(c) }}</span>
+            </span>
+            <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
+            <button v-if="c.custom" class="icon-btn small" @click="deleteCustom(c.id)" aria-label="Löschen" v-html="ic('trash', 16)"></button>
+          </div>
+          <div v-if="!browseResults.length" class="empty">
+            <p>Keine Karten in dieser Auswahl.</p>
+            <p v-if="!state.bundled.length && !state.imported" class="muted small">Es sind noch keine Kartendaten geladen — siehe „Kartendaten importieren“ unten.</p>
+          </div>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-title">Eigene Karte anlegen</div>
+        <p class="muted small">Für alles, was in den Daten fehlt: Schadenskarte (mit Spanne und Schaden über Zeit), Klinge, Falle, Schild, Schwäche, Global, Aura oder Verzauberung.</p>
+        <button class="btn" @click="openForm(state.browse.kind)"><span v-html="ic('plus', 16)"></span> Eigene Karte anlegen</button>
+      </div>
+      <div class="block">
+        <div class="block-title">Kartendaten importieren</div>
+        <p class="muted small">Ausgeliefert: {{ state.bundled.length }} · Importiert: {{ state.imported ? state.imported.cards.length : 0 }}<span v-if="state.imported && state.imported.meta"> (Stand {{ (state.imported.meta.exportedAt || state.imported.meta.importedAt || '').slice(0,10) }})</span> · Eigene: {{ state.custom.length }}</p>
+        <ol class="howto-steps">
           <li>„Lesezeichen kopieren“ antippen.</li>
-          <li>In Safari ein beliebiges Lesezeichen anlegen, bearbeiten und als Adresse den kopierten Code einfügen.</li>
-          <li>wiki.wizard101central.com öffnen und das Lesezeichen antippen. Es sammelt alle Karten (dauert 1–2 Minuten).</li>
-          <li>Datei sichern und hier mit „Datei importieren“ einlesen.</li>
+          <li>In Safari irgendeine Seite als Lesezeichen sichern (Teilen → Lesezeichen hinzufügen).</li>
+          <li>Lesezeichen öffnen → „Bearbeiten“ → das neue Lesezeichen antippen → Adresse komplett löschen und den kopierten Code einfügen → Name z. B. „W101 Export“.</li>
+          <li>wiki.wizard101central.com öffnen, dann das Lesezeichen „W101 Export“ antippen. Oben erscheint ein Fortschrittskasten (1–2 Minuten).</li>
+          <li>Am Ende auf den Kasten tippen → „In Dateien sichern“.</li>
+          <li>Hier „Datei importieren“ antippen und die gesicherte Datei wählen.</li>
         </ol>
-        <button class="btn ghost" @click="copyBookmarklet"><span v-html="ic('copy', 16)"></span> Lesezeichen kopieren</button>
-      </details>
-      <div class="btn-row">
-        <label class="btn"><span v-html="ic('upload', 16)"></span> Datei importieren<input type="file" accept="application/json,.json" @change="importFile" hidden class="import-input"></label>
-        <button v-if="state.imported" class="btn ghost" @click="clearImported">Import löschen</button>
+        <div class="btn-row">
+          <button class="btn ghost" @click="copyBookmarklet"><span v-html="ic('copy', 16)"></span> Lesezeichen kopieren</button>
+          <label class="btn"><span v-html="ic('upload', 16)"></span> Datei importieren<input type="file" accept="application/json,.json" @change="importFile" hidden class="import-input"></label>
+        </div>
+        <button v-if="state.imported" class="btn ghost" @click="clearImported">Importierte Daten löschen</button>
       </div>
-      <button class="btn ghost" @click="openForm"><span v-html="ic('plus', 16)"></span> Eigene Karte / eigener Buff</button>
-      <div v-if="state.custom.length" class="custom-list">
-        <div v-for="c in state.custom" :key="c.id" class="custom-row"><span>{{ c.name }} · {{ KINDS[c.kind] }} · {{ cardSummary(c) }}</span><button class="icon-btn small" @click="deleteCustom(c.id)" v-html="ic('trash', 16)" aria-label="Löschen"></button></div>
-      </div>
-    </div>
+    </template>
 
-    <div class="block">
-      <div class="block-title">Formel</div>
-      <p class="muted small">Nach jedem Rechenschritt wird abgerundet. Schaden und Resist laufen über die Grenzkurve von KingsIsle (Stand: Final-Bastion-Analyse). Ändert KingsIsle die Werte, kannst du sie hier anpassen.</p>
-      <div class="curve-grid">
-        <span></span><b>Grenze L</b><b>k0</b><b>n0</b>
-        <span>Schaden</span>
-        <input inputmode="decimal" :value="state.settings.curve.dmg.L" @change="numInput(state.settings.curve.dmg,'L',$event)">
-        <input inputmode="decimal" :value="state.settings.curve.dmg.k0" @change="numInput(state.settings.curve.dmg,'k0',$event)">
-        <input inputmode="decimal" :value="state.settings.curve.dmg.n0" @change="numInput(state.settings.curve.dmg,'n0',$event)">
-        <span>Resist</span>
-        <input inputmode="decimal" :value="state.settings.curve.res.L" @change="numInput(state.settings.curve.res,'L',$event)">
-        <input inputmode="decimal" :value="state.settings.curve.res.k0" @change="numInput(state.settings.curve.res,'k0',$event)">
-        <input inputmode="decimal" :value="state.settings.curve.res.n0" @change="numInput(state.settings.curve.res,'n0',$event)">
+    <!-- Daten -->
+    <template v-else-if="state.settingsTab==='data'">
+      <div class="block">
+        <div class="block-title">Sicherung</div>
+        <p class="muted small">Die Sicherung enthält alles: Profile, Einstellungen, eigene Karten, importierte Kartendaten, die aktuelle Auswahl im Rechner und das Diagnoseprotokoll. Einspielen ersetzt den kompletten Stand.</p>
+        <div class="btn-row">
+          <button class="btn" @click="exportBackup"><span v-html="ic('download', 16)"></span> Sicherung exportieren</button>
+          <label class="btn ghost"><span v-html="ic('upload', 16)"></span> Sicherung einspielen<input type="file" accept="application/json,.json" @change="importFile" hidden class="backup-input"></label>
+        </div>
       </div>
-      <button class="btn ghost" @click="resetCurve">Standardwerte</button>
-    </div>
-
-    <div class="block">
-      <div class="block-title">Daten</div>
-      <div class="btn-row">
-        <button class="btn ghost" @click="exportBackup"><span v-html="ic('download', 16)"></span> Sicherung exportieren</button>
-        <label class="btn ghost"><span v-html="ic('upload', 16)"></span> Sicherung einspielen<input type="file" accept="application/json,.json" @change="importFile" hidden></label>
+      <div class="block">
+        <div class="block-title">Diagnose</div>
+        <button class="btn ghost" @click="exportLogToFile()">Diagnoseprotokoll exportieren</button>
       </div>
-      <button class="btn ghost" @click="exportLogToFile()">Diagnoseprotokoll exportieren</button>
-    </div>
+      <div class="block about">
+        <button class="version" @click="checkForUpdate">Version {{ BUILD }} — auf Update prüfen</button>
+        <p class="muted small">Inoffizielles Fan-Werkzeug. Wizard101 ist eine Marke von KingsIsle Entertainment. Kartendaten: Wizard101 Central Wiki, deutsche Namen: wizard101freak-Wiki. Formel: Final Bastion.</p>
+      </div>
+    </template>
 
-    <div class="block about">
-      <button class="version" @click="checkForUpdate">Version {{ BUILD }}</button>
-      <p class="muted small">Inoffizielles Fan-Werkzeug. Wizard101 ist eine Marke von KingsIsle Entertainment. Kartendaten: Wizard101 Central Wiki und wizard101freak-Wiki (DE). Formel: Final Bastion.</p>
-    </div>
+    <!-- Formel -->
+    <template v-else>
+      <div class="block">
+        <div class="block-title">Rechenweg</div>
+        <ol class="howto-steps small">
+          <li>Grundschaden (+ Verzauberung)</li>
+          <li>× dein Schaden % (Grenzkurve) + flacher Schaden</li>
+          <li>× Aura → × Klingen/Schwächen (zuletzt gespielt zuerst) → × Global</li>
+          <li>× Fallen/Schilde (zuletzt gespielt zuerst) − flacher Resist</li>
+          <li>× (Resist − Pierce, Grenzkurve) bzw. × Boost</li>
+          <li>Kritisch: × Krit-Multiplikator</li>
+        </ol>
+        <p class="muted small">Nach jedem Schritt wird abgerundet (355,1 → 355).</p>
+      </div>
+      <div class="block">
+        <div class="block-title">Grenzkurve</div>
+        <p class="muted small">Schaden und Resist wirken bis zum Knick 1:1, danach abnehmend (Stand: Final-Bastion-Analyse). Ändert KingsIsle die Werte, hier anpassen.</p>
+        <div class="curve-grid">
+          <span></span><b>Grenze L</b><b>k0</b><b>n0</b>
+          <span>Schaden</span>
+          <input inputmode="decimal" :value="state.settings.curve.dmg.L" @change="numInput(state.settings.curve.dmg,'L',$event)">
+          <input inputmode="decimal" :value="state.settings.curve.dmg.k0" @change="numInput(state.settings.curve.dmg,'k0',$event)">
+          <input inputmode="decimal" :value="state.settings.curve.dmg.n0" @change="numInput(state.settings.curve.dmg,'n0',$event)">
+          <span>Resist</span>
+          <input inputmode="decimal" :value="state.settings.curve.res.L" @change="numInput(state.settings.curve.res,'L',$event)">
+          <input inputmode="decimal" :value="state.settings.curve.res.k0" @change="numInput(state.settings.curve.res,'k0',$event)">
+          <input inputmode="decimal" :value="state.settings.curve.res.n0" @change="numInput(state.settings.curve.res,'n0',$event)">
+        </div>
+        <button class="btn ghost" @click="resetCurve">Standardwerte</button>
+      </div>
+    </template>
   </section>
 
-  <!-- ═══════════ AUSWAHL ═══════════ -->
+  <!-- ═══════════ AUSWAHL (Bottom-Sheet) ═══════════ -->
   <div v-if="state.picker" class="sheet-bg" @click.self="closePicker">
     <div class="sheet picker">
       <div class="sheet-head">
-        <b>{{ state.picker.mode==='card' ? 'Karte wählen' : state.picker.mode==='enchant' ? 'Verzauberung' : SIDE_TITLE[state.picker.side] }}</b>
+        <b>{{ state.picker.mode==='card' ? 'Karte wählen' : state.picker.mode==='enchant' ? 'Verzauberung' : KINDS[state.picker.kind] + ' wählen' }}</b>
         <button class="icon-btn small" @click="closePicker" aria-label="Schließen" v-html="ic('x')"></button>
       </div>
       <label class="picker-search"><span v-html="ic('search', 18)"></span><input v-model="state.picker.query" placeholder="Suchen (deutsch oder englisch)" enterkeyhint="search"></label>
       <div v-if="state.picker.mode==='card'" class="chip-row school-filter">
         <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: state.picker.schoolFilter===s }]" @click="state.picker.schoolFilter = state.picker.schoolFilter===s ? null : s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
       </div>
-      <div v-if="state.picker.mode==='mod'" class="custom-mod">
-        <div class="chip-row">
-          <button v-for="k in SIDE_KINDS[state.picker.side]" :key="k" class="chip" :class="{ on: state.picker.kind===k }" @click="state.picker.kind=k">{{ KINDS[k] }}</button>
-        </div>
-        <div class="cm-line">
-          <input inputmode="text" v-model="state.picker.pct" placeholder="z. B. 35 oder -50" class="pct-input">
-          <span>%</span>
-          <select v-model="state.picker.school"><option value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select>
-          <button class="btn small" @click="addCustomMod">Hinzufügen</button>
-        </div>
-        <label class="check"><input type="checkbox" v-model="state.picker.allSchools"> auch andere Schulen zeigen</label>
-      </div>
       <div class="pick-list">
         <button v-if="state.picker.mode==='enchant'" class="pick" @click="pickEnchant(null)"><span class="pick-name">Keine Verzauberung</span></button>
-        <button v-for="c in pickerResults" :key="c.id" class="pick" @click="state.picker.mode==='card' ? pickCard(c) : state.picker.mode==='enchant' ? pickEnchant(c) : addMod(c)">
+        <button v-for="c in pickerResults" :key="c.id" class="pick" @click="state.picker.mode==='card' ? pickCard(c) : state.picker.mode==='enchant' ? pickEnchant(c) : addModCard(c)">
           <span class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
           <span class="pick-main">
             <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small></span>
@@ -512,8 +659,8 @@ const App = {
         </button>
         <div v-if="!pickerResults.length" class="empty">
           <p>Nichts gefunden.</p>
-          <p v-if="!state.bundled.length && !state.imported" class="muted small">Noch keine Kartendaten geladen — unter Einstellungen ▸ Kartendaten importieren oder eine eigene Karte anlegen.</p>
-          <button class="btn ghost" @click="openForm">Eigene Karte anlegen</button>
+          <p v-if="!state.bundled.length && !state.imported" class="muted small">Noch keine Kartendaten — Einstellungen ▸ Karten ▸ Kartendaten importieren.</p>
+          <button class="btn ghost" @click="openForm(state.picker.mode==='card' ? 'damage' : state.picker.mode==='enchant' ? 'enchant' : state.picker.kind)">Eigene Karte anlegen</button>
         </div>
       </div>
     </div>
@@ -522,20 +669,22 @@ const App = {
   <!-- Eigene Karte -->
   <div v-if="state.form" class="sheet-bg" @click.self="state.form=null">
     <div class="sheet form">
-      <div class="sheet-head"><b>Eigene Karte / Buff</b><button class="icon-btn small" @click="state.form=null" v-html="ic('x')" aria-label="Schließen"></button></div>
-      <div class="chip-row wrap">
-        <button v-for="(label,k) in KINDS" :key="k" class="chip" :class="{ on: state.form.kind===k }" @click="state.form.kind=k">{{ label }}</button>
+      <div class="sheet-head"><b>Eigene Karte anlegen</b><button class="icon-btn small" @click="state.form=null" v-html="ic('x')" aria-label="Schließen"></button></div>
+      <div class="field"><span>Art</span>
+        <div class="chip-row wrap">
+          <button v-for="k in BROWSE_KINDS" :key="k" class="chip" :class="{ on: state.form.kind===k }" @click="state.form.kind=k">{{ KINDS[k] }}</button>
+        </div>
       </div>
-      <label class="field"><span>Name</span><input v-model="state.form.name" maxlength="50" class="form-name"></label>
+      <label class="field"><span>Name</span><input v-model="state.form.name" maxlength="50" class="form-name" placeholder="z. B. Feuerdrache"></label>
       <label v-if="state.form.kind!=='enchant'" class="field"><span>Schule</span>
         <select v-model="state.form.school"><option v-if="state.form.kind!=='damage'" value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select></label>
       <template v-if="state.form.kind==='damage'">
         <div class="two"><label class="field"><span>Schaden von</span><input inputmode="numeric" v-model="state.form.min" class="form-min"></label><label class="field"><span>bis</span><input inputmode="numeric" v-model="state.form.max" class="form-max"></label></div>
         <div class="two"><label class="field"><span>Über Zeit gesamt</span><input inputmode="numeric" v-model="state.form.dotTotal"></label><label class="field"><span>Runden</span><input inputmode="numeric" v-model="state.form.dotRounds"></label></div>
       </template>
-      <label v-else-if="state.form.kind==='enchant'" class="field"><span>Bonus (flach)</span><input inputmode="numeric" v-model="state.form.flat"></label>
-      <label v-else class="field"><span>Prozent (− für Schilde/Schwächen)</span><input inputmode="text" v-model="state.form.pct" class="form-pct"></label>
-      <button class="btn" @click="saveForm">Speichern</button>
+      <label v-else-if="state.form.kind==='enchant'" class="field"><span>Bonus (flach, z. B. 100)</span><input inputmode="numeric" v-model="state.form.flat"></label>
+      <label v-else class="field"><span>Prozent ({{ ['shield','weakness'].includes(state.form.kind) ? 'negativ, z. B. -50' : 'z. B. 35' }})</span><input inputmode="text" v-model="state.form.pct" class="form-pct"></label>
+      <button class="btn save-form" @click="saveForm">Speichern</button>
     </div>
   </div>
 
@@ -564,6 +713,9 @@ function initDiagnostics() {
 async function init() {
   const t0 = performance.now();
   initDiagnostics();
+  // Den vollständigen Stand einmal festschreiben, damit die Sicherung auch
+  // Standardwerte (Profil, aktives Profil, Formel) enthält.
+  Store.save(KEYS.PROFILES, state.profiles); Store.save(KEYS.ACTIVE, state.activeId); Store.save(KEYS.SETTINGS, state.settings);
   log('app', 'Start', { build: BUILD, standalone: matchMedia('(display-mode: standalone)').matches });
   const { cards, meta } = await fetchBundled();
   state.bundled = cards; state.bundledMeta = meta; state.ready = true;
@@ -585,5 +737,5 @@ setTimeout(() => document.getElementById('splash')?.remove(), 500);
 init();
 
 if (/^(localhost|127\.)/.test(location.hostname)) {
-  window.__w1s = { state, result, card, school, allCards, Store };
+  window.__w1s = { state, result, card, attack, school, allCards, Store };
 }

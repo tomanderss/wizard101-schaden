@@ -1,0 +1,3 @@
+Startbildschirm als Schnellrechner: Profil wählen, Grundschaden eintippen, Multiplikatoren in 5-%-Schritten antippen, Boss-Resist/-Boost per Stepper — Ergebnis live
+Einstellungen über das Zahnrad oben rechts, mit Tabs Profil, Karten (Kartenübersicht), Daten und Formel
+Sicherung enthält jetzt wirklich alles (inkl. Kartendaten, eigener Karten, aktueller Auswahl)

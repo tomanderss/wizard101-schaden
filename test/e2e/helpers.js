@@ -27,14 +27,27 @@ export async function open(page, { cards = FIXTURE, storage = {} } = {}) {
 }
 
 export async function pickCard(page, query) {
+  await page.locator('.seg button', { hasText: 'Karte' }).click();
   await page.locator('.card-btn').click();
   await page.locator('.picker-search input').fill(query);
   await page.locator('.pick').first().click();
 }
 
-export async function addMod(page, side, query) {
-  const idx = { self: 0, field: 1, target: 2 }[side];
-  await page.locator('.mod.add').nth(idx).click();
+/** Schnell-Multiplikator: Art wählen, Prozentwert antippen. */
+export async function quick(page, kind, pct) {
+  await page.locator(`.seg.kinds .qk-${kind}`).click();
+  await page.locator('.quick-grid .qv', { hasText: new RegExp(`^[+−]${pct}$`) }).click();
+}
+
+/** Multiplikator aus den Kartendaten. */
+export async function addModCard(page, kind, query) {
+  await page.locator(`.seg.kinds .qk-${kind}`).click();
+  await page.locator('.link-btn', { hasText: 'aus Kartendaten' }).click();
   await page.locator('.picker-search input').fill(query);
   await page.locator('.pick').first().click();
+}
+
+export async function openSettings(page, tab) {
+  await page.locator('.settings-btn').click();
+  await page.locator(`.tab-${tab}`).click();
 }
