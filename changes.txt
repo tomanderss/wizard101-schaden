@@ -1,0 +1,1 @@
+Wiki-Export auf dem iPhone robuster: speichert Zwischenstände und macht nach einem Abbruch beim nächsten Antippen weiter, hängende Anfragen werden nach 20 s wiederholt, Fortschritt mit Laufzeit und Schritt-Anzeige
