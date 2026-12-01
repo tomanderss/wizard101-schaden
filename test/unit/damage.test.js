@@ -32,7 +32,7 @@ describe('Grenzkurve (Final Bastion, PvE)', () => {
   });
 });
 
-describe('Rundungsregel: nach jedem Schritt abrunden', () => {
+describe('Rundungsregel: nach jedem Schritt kaufmännisch runden', () => {
   test('335 × 1,06 = 355 (nicht 355,1)', () => {
     const h = computeHit(335, { school: 'fire', mods: [{ kind: 'blade', pct: 6, school: 'any' }] });
     assert.equal(h.steps.at(-1).value, 355);
@@ -43,6 +43,12 @@ describe('Rundungsregel: nach jedem Schritt abrunden', () => {
       mods: [{ kind: 'blade', pct: 35, school: 'storm' }, { kind: 'trap', pct: 25, school: 'any' }],
       target: { resist: 30 } });
     for (const s of h.steps) assert.equal(s.value, Math.floor(s.value));
+  });
+  test('ab ,5 wird aufgerundet, darunter abgerundet', () => {
+    assert.equal(computeHit(1000, { school: 'fire', mods: [{ kind: 'trap', pct: 70 }, { kind: 'blade', pct: 35 }, { kind: 'blade', pct: 35 }] }).steps[1].value, 1350);
+    assert.equal(computeHit(1156, { school: 'fire', mods: [{ kind: 'blade', pct: 35 }] }).normal, 1561); // 1560,6 → 1561
+    assert.equal(computeHit(101, { school: 'fire', mods: [{ kind: 'blade', pct: 50 }] }).normal, 152); // 151,5 → 152
+    assert.equal(computeHit(337, { school: 'fire', mods: [{ kind: 'blade', pct: 6 }] }).normal, 357); // 357,22 → 357
   });
   test('Gleitkomma-Rest kostet keinen Punkt (100 × 1,15 = 115)', () => {
     const h = computeHit(100, { school: 'fire', mods: [{ kind: 'blade', pct: 15 }] });
@@ -92,7 +98,7 @@ describe('Auswertung', () => {
     assert.equal(evaluate({ school: 'fire', min: 400, max: 500 }, {}, { hp: 1100 }).hp.crit.state, 'no');
     assert.deepEqual(verdict([1, 2, 3, 4], 3), { state: 'maybe', chance: 0.5 });
   });
-  test('DoT getrennt, je Runde abgerundet, Verzauberung nur auf den Direktschaden', () => {
+  test('DoT getrennt, je Runde gerundet, Verzauberung nur auf den Direktschaden', () => {
     const r = evaluate({ school: 'fire', min: 100, max: 100, dot: { total: 301, rounds: 3 } }, { enchant: 100 });
     assert.equal(r.normal.avg, 200);
     assert.deepEqual([r.dot.total, r.dot.perRound], [301, 100]);

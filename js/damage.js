@@ -13,8 +13,9 @@
 // Resist ab, BEVOR die Kurve greift. Die Konstanten sind „Dashboard-Werte“,
 // die KingsIsle ändern kann — deshalb in den Einstellungen änderbar.
 //
-// NUTZERREGEL: Nach JEDEM Schritt wird auf eine ganze Zahl abgerundet
-// (335 × 1,06 = 355,1 → 355), erst dann kommt der nächste Faktor.
+// NUTZERREGEL: Nach JEDEM Schritt wird auf eine ganze Zahl GERUNDET
+// (kaufmännisch: 355,1 → 355, 355,5 → 356, 1560,6 → 1561), erst dann kommt
+// der nächste Faktor. (Anfangs abgerundet — Nutzerkorrektur: generell runden.)
 
 export const SCHOOLS = ['fire', 'ice', 'storm', 'myth', 'life', 'death', 'balance'];
 export const ASTRAL = ['sun', 'moon', 'star', 'shadow'];
@@ -48,7 +49,9 @@ export function incomingFactor(resistPct, piercePct, c = DEFAULT_CURVE) {
   return Math.max(1 - curve(eff, c.res), 0);
 }
 
-const floor = (x) => Math.floor(x + 1e-9); // 355,0999… soll 355 bleiben, 354,9999… (Gleitkomma) 355
+// Kaufmännisch runden (ab ,5 auf). Das kleine Epsilon fängt Gleitkomma-Reste
+// ab (z. B. 1,15 × 100 = 114,999…), damit ,5 wirklich aufgerundet wird.
+const rnd = (x) => Math.round(x + 1e-9);
 
 /** Gilt ein Modifikator für diese Schule? (school: 'any' | Schule | [Schulen]) */
 export function modApplies(mod, school) {
@@ -71,9 +74,9 @@ export function computeHit(base, ctx) {
   const c = ctx.curve || DEFAULT_CURVE;
   const school = ctx.school;
   const steps = [];
-  let v = floor(Number(base) || 0);
+  let v = rnd(Number(base) || 0);
   steps.push({ key: 'base', value: v });
-  const push = (key, next, extra = {}) => { v = floor(next); steps.push({ key, value: v, ...extra }); };
+  const push = (key, next, extra = {}) => { v = rnd(next); steps.push({ key, value: v, ...extra }); };
 
   if (ctx.enchant) push('enchant', v + Number(ctx.enchant), { add: Number(ctx.enchant) });
 
@@ -99,7 +102,7 @@ export function computeHit(base, ctx) {
 
   const normal = v;
   const critMult = Number(ctx.critMult ?? c.critMult ?? 2) || 2;
-  const crit = floor(normal * critMult);
+  const crit = rnd(normal * critMult);
   return { normal, crit, critMult, steps };
 }
 
@@ -132,7 +135,7 @@ export function evaluate(card, ctx, opts = {}) {
   if (hasDirect) {
     const bases = baseValues(min, max);
     const hits = bases.map((b) => computeHit(b, c));
-    const avgBase = floor((min + max) / 2);
+    const avgBase = rnd((min + max) / 2);
     const avg = computeHit(avgBase, c);
     result.normal = { min: hits[0].normal, max: hits[hits.length - 1].normal, avg: avg.normal, steps: avg.steps, minSteps: hits[0].steps, maxSteps: hits[hits.length - 1].steps };
     result.crit = { min: hits[0].crit, max: hits[hits.length - 1].crit, avg: avg.crit, mult: avg.critMult };
@@ -144,7 +147,7 @@ export function evaluate(card, ctx, opts = {}) {
     const dc = hasDirect ? { ...c, enchant: 0 } : c;
     const h = computeHit(card.dot.total, dc);
     const rounds = Math.max(Number(card.dot.rounds) || 1, 1);
-    result.dot = { total: h.normal, rounds, perRound: floor(h.normal / rounds), critTotal: h.crit, critPerRound: floor(h.crit / rounds), steps: h.steps };
+    result.dot = { total: h.normal, rounds, perRound: rnd(h.normal / rounds), critTotal: h.crit, critPerRound: rnd(h.crit / rounds), steps: h.steps };
   }
   const hp = Number(opts.hp) || 0;
   if (hp > 0 && result._hits) {

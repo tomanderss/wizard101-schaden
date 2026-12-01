@@ -591,7 +591,7 @@ const App = {
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
           <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>
         </li>
-        <li class="st-note">Durchschnittswurf, nach jedem Schritt abgerundet.</li>
+        <li class="st-note">Durchschnittswurf, nach jedem Schritt gerundet.</li>
       </ol>
     </footer>
   </section>
@@ -730,7 +730,7 @@ const App = {
           <li>× (Resist − Pierce, Grenzkurve) bzw. × Boost</li>
           <li>Kritisch: × Krit-Multiplikator</li>
         </ol>
-        <p class="muted small">Nach jedem Schritt wird abgerundet (355,1 → 355).</p>
+        <p class="muted small">Nach jedem Schritt wird kaufmännisch gerundet (355,1 → 355 · 355,5 → 356).</p>
       </div>
       <div class="block">
         <div class="block-title">Grenzkurve</div>
