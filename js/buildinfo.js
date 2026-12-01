@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.2';
-export const BUILD_HASH = '4654402';
+export const BUILD      = '0.3';
+export const BUILD_HASH = '5e053ca';
 
 export const CHANGELOG = [
+  {
+    "version": "0.3",
+    "date": "01.12.2026",
+    "changes": [
+      "Startbildschirm als Schnellrechner: Profil wählen, Grundschaden eintippen, Multiplikatoren in 5-%-Schritten antippen, Boss-Resist/-Boost per Stepper — Ergebnis live",
+      "Einstellungen über das Zahnrad oben rechts, mit Tabs Profil, Karten (Kartenübersicht), Daten und Formel",
+      "Sicherung enthält jetzt wirklich alles (inkl. Kartendaten, eigener Karten, aktueller Auswahl)"
+    ]
+  },
   {
     "version": "0.2",
     "date": "01.12.2026",
