@@ -1,3 +1,0 @@
-Eigene Karten lassen sich bearbeiten und löschen (Stift in der Kartenübersicht)
-Formular aufgeräumt: „Fester Schaden“ oder „Spanne“ wählbar, Schaden über Runden nur bei Bedarf einblenden, kurze Erklärung je Kartenart, Vorzeichen für Schild/Schwäche automatisch
-Startbildschirm übersichtlicher: ein Feld für den Grundschaden (Spanne auf Wunsch), Verzauberung als eine Zeile, Erklärung zur gewählten Multiplikator-Art

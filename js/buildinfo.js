@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.10';
-export const BUILD_HASH = '706b512';
+export const BUILD      = '0.11';
+export const BUILD_HASH = '7b9f0e5';
 
 export const CHANGELOG = [
+  {
+    "version": "0.11",
+    "date": "01.12.2026",
+    "changes": [
+      "Eigene Karten lassen sich bearbeiten und löschen (Stift in der Kartenübersicht)",
+      "Formular aufgeräumt: „Fester Schaden“ oder „Spanne“ wählbar, Schaden über Runden nur bei Bedarf einblenden, kurze Erklärung je Kartenart, Vorzeichen für Schild/Schwäche automatisch",
+      "Startbildschirm übersichtlicher: ein Feld für den Grundschaden (Spanne auf Wunsch), Verzauberung als eine Zeile, Erklärung zur gewählten Multiplikator-Art"
+    ]
+  },
   {
     "version": "0.10",
     "date": "01.12.2026",
