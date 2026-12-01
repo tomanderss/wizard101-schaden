@@ -1,0 +1,16 @@
+{
+  "name": "w101-schaden",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test test/unit/*.test.js",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e",
+    "icons": "node scripts/render-icons.mjs",
+    "cards": "node scripts/build-cards.mjs",
+    "names": "NODE_USE_ENV_PROXY=1 node scripts/fetch-de-names.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1"
+  }
+}

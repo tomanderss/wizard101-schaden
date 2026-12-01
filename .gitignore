@@ -1,0 +1,12 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Node (nur die Tests haben Abhängigkeiten)
+node_modules/
+test-results/
+playwright-report/
+
+# Roh-Export des Wikis (groß, wird zu data/cards.json verarbeitet)
+data/wiki-export.json

@@ -1,0 +1,52 @@
+name: Tests
+
+# Wie in Coop Number Games: nur auf PRs, überholte Läufe werden abgebrochen,
+# reine Text-/Release-Dateien brauchen keinen Lauf. sw.js steht BEWUSST nicht
+# in paths-ignore (der Precache-Test darf nie ausfallen).
+on:
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'changes.txt'
+      - 'version-*.txt'
+      - '.release-counter'
+      - 'js/buildinfo.js'
+      - '.gitignore'
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci --ignore-scripts
+      - run: npm run test:unit
+
+  e2e:
+    name: E2E ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    # Offizielles Playwright-Image: Chromium + Systempakete vorinstalliert.
+    # Der Tag MUSS zur @playwright/test-Version in package.json passen —
+    # test/unit/ci.test.js erzwingt das.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx playwright test --shard=${{ matrix.shard }}/2
+        timeout-minutes: 8

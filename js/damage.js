@@ -1,0 +1,162 @@
+// damage.js — Rechenkern (rein, ohne DOM, unit-getestet).
+//
+// Reihenfolge laut KingsIsle-Entwickler (Twitter, im offiziellen Forum zitiert):
+//   eigene Ausrüstung (% dann flach) → eigene Aura → eigene Talismane (Klingen)
+//   → globaler Effekt → Aura des Ziels → Schutzzauber des Ziels (Fallen, Schilde)
+//   → Ausrüstung des Ziels (flach dann %) → kritischer Treffer
+// Gestapelte Klingen/Fallen wirken vom ZULETZT gespielten zum zuerst gespielten.
+//
+// Schaden-% und Resist-% laufen seit dem Frühjahrs-Update 2021 über eine
+// Grenzkurve (bis zum Knick linear 1 % je Punkt, danach abnehmend). Form und
+// Konstanten: Final Bastion (mit den Entwicklern abgestimmt), Rechner
+// finalbastion.com/w101-damage-resist-pierce-calculator. Pierce zieht vom
+// Resist ab, BEVOR die Kurve greift. Die Konstanten sind „Dashboard-Werte“,
+// die KingsIsle ändern kann — deshalb in den Einstellungen änderbar.
+//
+// NUTZERREGEL: Nach JEDEM Schritt wird auf eine ganze Zahl abgerundet
+// (335 × 1,06 = 355,1 → 355), erst dann kommt der nächste Faktor.
+
+export const SCHOOLS = ['fire', 'ice', 'storm', 'myth', 'life', 'death', 'balance'];
+export const ASTRAL = ['sun', 'moon', 'star', 'shadow'];
+
+export const DEFAULT_CURVE = {
+  dmg: { L: 2, k0: 190, n0: -40 },   // PvE: linear bis 150 %, Grenze +200 %
+  res: { L: 1.25, k0: 120, n0: -20 },// PvE: linear bis 100 %, Grenze 125 %
+  critMult: 2,
+};
+
+/** Grenzkurve (Final Bastion „magic“): Stat → Zusatz-Multiplikator (dezimal). */
+export function curve(x, { L, k0, n0 }) {
+  if (!(x > 0)) return 0;
+  if (x <= k0 + n0) return x / 100;
+  const k = k0 !== 0 ? Math.log((100 * L) / (100 * L - k0)) / k0 : L / 100;
+  const n = Math.log(1 - (k0 + n0) / (100 * L)) + k * (k0 + n0);
+  return L - L / Math.exp(k * x - n);
+}
+
+/** Ausgehender Faktor aus dem Schaden-Stat (≥ 1). */
+export function outgoingFactor(damagePct, c = DEFAULT_CURVE) {
+  return Math.max(1 + curve(Number(damagePct) || 0, c.dmg), 1);
+}
+
+/** Eingehender Faktor aus Resist des Ziels und eigenem Pierce.
+ *  Negativer Resist = Schwäche/Boost des Ziels: linear, Pierce wirkt nicht. */
+export function incomingFactor(resistPct, piercePct, c = DEFAULT_CURVE) {
+  const r = Number(resistPct) || 0;
+  if (r < 0) return 1 - r / 100;
+  const eff = Math.max(r - Math.max(Number(piercePct) || 0, 0), 0);
+  return Math.max(1 - curve(eff, c.res), 0);
+}
+
+const floor = (x) => Math.floor(x + 1e-9); // 355,0999… soll 355 bleiben, 354,9999… (Gleitkomma) 355
+
+/** Gilt ein Modifikator für diese Schule? (school: 'any' | Schule | [Schulen]) */
+export function modApplies(mod, school) {
+  const s = mod.school ?? 'any';
+  if (s === 'any') return true;
+  return Array.isArray(s) ? s.includes(school) : s === school;
+}
+
+const pctFactor = (pct) => 1 + (Number(pct) || 0) / 100;
+
+/**
+ * Eine Schadensrechnung für EINEN Basiswert. Liefert Endwert + Rechenweg.
+ * @param {number} base       Grundschaden der Karte (ein Wert aus der Spanne)
+ * @param {object} ctx
+ *   school, enchant (flach), caster {damage, flat, pierce}, mods (in GESPIELTER
+ *   Reihenfolge): [{kind:'blade'|'weakness'|'trap'|'shield'|'global'|'aura'|'targetAura', pct, school, name}],
+ *   target {resist, flatResist}, curve
+ */
+export function computeHit(base, ctx) {
+  const c = ctx.curve || DEFAULT_CURVE;
+  const school = ctx.school;
+  const steps = [];
+  let v = floor(Number(base) || 0);
+  steps.push({ key: 'base', value: v });
+  const push = (key, next, extra = {}) => { v = floor(next); steps.push({ key, value: v, ...extra }); };
+
+  if (ctx.enchant) push('enchant', v + Number(ctx.enchant), { add: Number(ctx.enchant) });
+
+  const out = outgoingFactor(ctx.caster?.damage, c);
+  if (out !== 1) push('gear', v * out, { factor: out });
+  const flat = Number(ctx.caster?.flat) || 0;
+  if (flat) push('flat', v + flat, { add: flat });
+
+  const mods = (ctx.mods || []).filter((m) => modApplies(m, school));
+  const byKind = (...kinds) => mods.filter((m) => kinds.includes(m.kind));
+  const lastFirst = (list) => list.slice().reverse();
+
+  for (const m of byKind('aura')) push('aura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of lastFirst(byKind('blade', 'weakness'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of byKind('global')) push('global', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of byKind('targetAura')) push('targetAura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of lastFirst(byKind('trap', 'shield'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+
+  const fr = Number(ctx.target?.flatResist) || 0;
+  if (fr) push('flatResist', Math.max(v - fr, 0), { add: -fr });
+  const inc = incomingFactor(ctx.target?.resist, ctx.caster?.pierce, c);
+  if (inc !== 1) push('resist', v * inc, { factor: inc });
+
+  const normal = v;
+  const critMult = Number(ctx.critMult ?? c.critMult ?? 2) || 2;
+  const crit = floor(normal * critMult);
+  return { normal, crit, critMult, steps };
+}
+
+/** Basiswerte einer Spanne: Schritt 5, wenn beide Enden durch 5 teilbar sind
+ *  (so würfelt das Spiel klassische Spannen), sonst 1. */
+export function baseValues(min, max) {
+  min = Math.round(Number(min) || 0); max = Math.round(Number(max ?? min) || 0);
+  if (max < min) [min, max] = [max, min];
+  const step = min % 5 === 0 && max % 5 === 0 ? 5 : 1;
+  const out = [];
+  for (let b = min; b <= max; b += step) out.push(b);
+  return out.length ? out : [min];
+}
+
+/**
+ * Komplette Auswertung einer Karte.
+ * card: {school, min, max, perPip?, dot?:{total, rounds}}
+ * opts.pips: Pip-Zahl für X-Pip-Zauber (Schaden je Pip)
+ * Liefert normal/krit je {min, avg, max}, Rechenwege, DoT je Runde und die
+ * Ampel gegen opts.hp.
+ */
+export function evaluate(card, ctx, opts = {}) {
+  const school = ctx.school || card.school;
+  const c = { ...ctx, school };
+  let min = Number(card.min) || 0, max = Number(card.max ?? card.min) || 0;
+  if (card.perPip) { const p = Math.max(Number(opts.pips) || 1, 1); min *= p; max *= p; }
+  const hasDirect = max > 0;
+
+  const result = { normal: null, crit: null, dot: null, hp: null };
+  if (hasDirect) {
+    const bases = baseValues(min, max);
+    const hits = bases.map((b) => computeHit(b, c));
+    const avgBase = floor((min + max) / 2);
+    const avg = computeHit(avgBase, c);
+    result.normal = { min: hits[0].normal, max: hits[hits.length - 1].normal, avg: avg.normal, steps: avg.steps, minSteps: hits[0].steps, maxSteps: hits[hits.length - 1].steps };
+    result.crit = { min: hits[0].crit, max: hits[hits.length - 1].crit, avg: avg.crit, mult: avg.critMult };
+    result._hits = hits;
+  }
+  if (card.dot && Number(card.dot.total) > 0) {
+    // Klingen/Fallen werden beim Ausspielen verbraucht und wirken auf den DoT mit.
+    // Die Verzauberung zählt bei reinen DoT-Zaubern auf den DoT.
+    const dc = hasDirect ? { ...c, enchant: 0 } : c;
+    const h = computeHit(card.dot.total, dc);
+    const rounds = Math.max(Number(card.dot.rounds) || 1, 1);
+    result.dot = { total: h.normal, rounds, perRound: floor(h.normal / rounds), critTotal: h.crit, critPerRound: floor(h.crit / rounds), steps: h.steps };
+  }
+  const hp = Number(opts.hp) || 0;
+  if (hp > 0 && result._hits) {
+    result.hp = { normal: verdict(result._hits.map((h) => h.normal), hp), crit: verdict(result._hits.map((h) => h.crit), hp), hp };
+  }
+  delete result._hits;
+  return result;
+}
+
+/** Ampel: 'sure' (jeder Wurf reicht), 'maybe' (Anteil chance 0..1), 'no'. */
+export function verdict(values, hp) {
+  const ok = values.filter((v) => v >= hp).length;
+  const chance = values.length ? ok / values.length : 0;
+  return { state: chance >= 1 ? 'sure' : chance > 0 ? 'maybe' : 'no', chance };
+}
