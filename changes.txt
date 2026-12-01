@@ -1,0 +1,2 @@
+Wiki-Export neu: holt je Schule nur die Zauberkarten (Kartenliste aus der Schul-Übersicht), speichert nur Schule, Pips, Genauigkeit, Typ und Beschreibung, lässt Monster-Zauber und Dubletten weg und leert beim ersten Start den alten Zwischenspeicher
+Kartenauswertung an echten Wiki-Texten korrigiert: Klingen/Fallen/Schilde/Global, Tausenderpunkte (z. B. 1.150), Drain-Schaden

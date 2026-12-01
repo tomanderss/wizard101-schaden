@@ -103,58 +103,99 @@ export function renderedFields(content) {
     }
     return '';
   };
+  // Beschreibung steht in der Zeile NACH der Überschrift „Spell Description“.
+  const di = rows.findIndex((r) => /^spell description$/i.test(r));
+  const after = di >= 0 && rows[di + 1] && !rows[di + 1].includes(' | ') ? rows[di + 1] : '';
   return {
-    description: row(/^(description|effect|spell effect)s?:?$/i) || text,
+    description: row(/^(description|effect|spell effect)s?:?$/i) || after || text,
     type: row(/^(type|spell type)s?:?$/i),
     school: row(/^school:?$/i),
     pipcost: row(/^(pip ?cost|pips?|cost):?$/i),
   };
 }
 
+const NUM = '(\\d{1,3}(?:,\\d{3})+|\\d+)';
+const toNum = (x) => Number(String(x).replace(/,/g, ''));
+
+/**
+ * Prozent-Modifikator aus einer Beschreibung (reine Funktion). Erkennt die
+ * Formulierungen des Wikis, z. B.:
+ *   „Applies a +35% Storm Blade“, „Applies a +30% Myth Trap“,
+ *   „Applies a -80% Death Damage Ward“, „Applies a -35% Death Damage Charm“,
+ *   „Applies a +25% Death Damage Global“, „Applies -70% Life and Myth Damage Wards“,
+ *   „Applies a +70% Damage Ward on target and a +30% Damage Ward on caster“ (Feint).
+ * Nur der ERSTE Effekt zählt; Heilung, Pierce und Krit sind kein Schadensfaktor.
+ */
+export function parseModifier(desc) {
+  const SN = SCHOOL_RE.replace('(', '(?:');
+  const re = new RegExp(`([+-])\\s*(\\d+)%\\s+((?:${SN}(?:\\s*(?:,|and)\\s*${SN})*\\s+)?)(Damage\\s+)?(Blades?|Traps?|Shields?|Weakness(?:es)?|Wards?|Charms?|Globals?|Auras?)\\b`, 'i');
+  const m = re.exec(desc);
+  if (!m) return null;
+  const between = desc.slice(m.index, m.index + m[0].length);
+  if (/healing|heal|armor piercing|critical|accuracy|pierce|stun|absorb/i.test(between)) return null;
+  const val = (m[1] === '-' ? -1 : 1) * Number(m[2]);
+  const schools = (m[3] || '').match(new RegExp(SCHOOL_RE, 'gi')) || [];
+  const school = !schools.length ? 'any' : schools.length === 1 ? schoolKey(schools[0]) : schools.map(schoolKey);
+  const word = m[5].toLowerCase();
+  let kind;
+  if (word.startsWith('global')) kind = 'global';
+  else if (word.startsWith('aura')) kind = 'aura';
+  else if (word.startsWith('blade')) kind = 'blade';
+  else if (word.startsWith('trap')) kind = 'trap';
+  else if (word.startsWith('shield')) kind = 'shield';
+  else if (word.startsWith('weakness')) kind = 'weakness';
+  else if (word.startsWith('ward')) kind = val < 0 ? 'shield' : 'trap';
+  else kind = val < 0 ? 'weakness' : 'blade';
+  if (kind === 'trap' && val < 0) kind = 'shield';
+  if (kind === 'shield' && val > 0) kind = 'trap';
+  if (kind === 'blade' && val < 0) kind = 'weakness';
+  if (kind === 'weakness' && val > 0) kind = 'blade';
+  return { kind, pct: val, school };
+}
+
+/** Kompaktes Feldformat des Exports (Infobox: School, Pip Cost, Type, Description). */
+function fieldsOf(page) {
+  if (page.format === 'fields') return { description: page.description || '', type: page.type || '', school: page.school || '', pipcost: page.pips || '' };
+  return page.format === 'text' ? renderedFields(page.content) : templateFields(page.content || '');
+}
+
 export function parsePage(page) {
   const title = page.title || '';
-  const f = page.format === 'text' ? renderedFields(page.content) : templateFields(page.content || '');
+  const f = fieldsOf(page);
   const desc = cleanText(first(f, 'description', 'desc', 'effect', 'effects', 'spelleffect'));
   const type = cleanText(first(f, 'type', 'spelltype', 'spell type', 'category')).toLowerCase();
   const schoolRaw = cleanText(first(f, 'school', 'schoolname'));
   const pipsRaw = cleanText(first(f, 'pipcost', 'pips', 'pip', 'pip cost', 'cost'));
   const school = schoolKey(schoolRaw);
-  const card = { id: title, en: baseName(title), source: sourceOf(title), school, pips: /^x$/i.test(pipsRaw) ? 'X' : (parseInt(pipsRaw, 10) || 0) };
+  const card = { id: title, en: page.name || baseName(title), source: sourceOf(title), school, pips: /^x/i.test(pipsRaw) ? 'X' : (parseInt(pipsRaw, 10) || 0) };
+  if (page.accuracy) card.accuracy = parseInt(page.accuracy, 10) || undefined;
   if (!desc) return { skip: 'keine Beschreibung', title };
 
   // ── Verzauberung (flacher Bonus) ──
   let m;
-  if (/enchant/.test(type) && (m = /\+\s*(\d+)\s+Damage/i.exec(desc))) {
-    return { ...card, kind: 'enchant', flat: +m[1], school: school || 'any' };
+  if (/enchant/.test(type) && (m = new RegExp(`\\+\\s*${NUM}\\s+Damage`, 'i').exec(desc))) {
+    return { ...card, kind: 'enchant', flat: toNum(m[1]), school: 'any', desc };
   }
 
-  // ── Schaden ──
-  const perPip = new RegExp(`(\\d+)\\s*${SCHOOL_RE}\\s+Damage\\s+per\\s+Pip`, 'i').exec(desc);
-  const direct = new RegExp(`Deals?\\s+(\\d+)(?:\\s*-\\s*(\\d+))?\\s+${SCHOOL_RE}\\s+Damage(?!\\s+over)`, 'i').exec(desc);
-  const dot = new RegExp(`(\\d+)\\s+${SCHOOL_RE}\\s+Damage\\s+over\\s+(\\d+)\\s+Rounds?`, 'i').exec(desc);
+  // ── Schaden (erster Treffer zählt; „Drain“ erlaubt; Tausenderpunkte) ──
+  const S = `${SCHOOL_RE}\\s+(?:Drain\\s+)?Damage`;
+  const perPip = new RegExp(`${NUM}\\s*${S}\\s+per\\s+Pip`, 'i').exec(desc);
+  const direct = new RegExp(`Deals?\\s+${NUM}(?:\\s*-\\s*${NUM})?\\s+${S}(?!\\s+over)`, 'i').exec(desc);
+  const dot = new RegExp(`${NUM}\\s+${S}\\s+over\\s+(\\d+)\\s+Rounds?`, 'i').exec(desc);
   if (perPip || direct || dot) {
     const out = { ...card, kind: 'damage', min: 0, max: 0, desc };
-    if (perPip) { out.min = out.max = +perPip[1]; out.perPip = true; out.school = schoolKey(perPip[2]) || school; }
-    else if (direct) { out.min = +direct[1]; out.max = +(direct[2] || direct[1]); out.school = schoolKey(direct[3]) || school; }
-    if (dot) { out.dot = { total: +dot[1], rounds: +dot[3] }; if (!out.school) out.school = schoolKey(dot[2]); }
+    if (perPip) { out.min = out.max = toNum(perPip[1]); out.perPip = true; out.school = schoolKey(perPip[2]) || school; }
+    else if (direct) { out.min = toNum(direct[1]); out.max = toNum(direct[2] || direct[1]); out.school = schoolKey(direct[3]) || school; }
+    if (dot && (!direct || dot.index !== direct.index)) { out.dot = { total: toNum(dot[1]), rounds: Number(dot[3]) }; if (!out.school) out.school = schoolKey(dot[2]); }
     if (/all enemies/i.test(desc)) out.aoe = true;
+    if (/Drain\s+Damage/i.test(desc)) out.drain = true;
     if (!out.school) return { skip: 'Schule unklar', title };
     return out;
   }
 
   // ── Prozent-Modifikatoren ──
-  const pct = new RegExp(`([+-])\\s*(\\d+)%\\s*(?:to\\s+)?(?:all\\s+)?(?:(?:the\\s+)?next\\s+)?(?:outgoing\\s+|incoming\\s+)?(?:${SCHOOL_RE}\\s+)?(?:Damage|spell|attack)`, 'i').exec(desc);
-  if (pct) {
-    const val = (pct[1] === '-' ? -1 : 1) * +pct[2];
-    const modSchool = pct[3] ? schoolKey(pct[3]) : 'any';
-    let kind = null;
-    if (/global/.test(type)) kind = 'global';
-    else if (/aura/.test(type)) kind = 'aura';
-    else if (/ward/.test(type) || /\b(trap|shield)\b/i.test(desc) || /on target/i.test(desc)) kind = val < 0 ? 'shield' : 'trap';
-    else if (/charm/.test(type) || /\b(blade|weakness)\b/i.test(desc)) kind = val < 0 ? 'weakness' : 'blade';
-    if (!kind) return { skip: 'Modifikator-Art unklar', title };
-    return { ...card, kind, pct: val, school: modSchool, desc };
-  }
+  const mod = parseModifier(desc);
+  if (mod) return { ...card, ...mod, desc };
   return { skip: 'kein Schaden/Modifikator', title };
 }
 
@@ -198,8 +239,9 @@ export function buildCards(exportJson, deNames = [], manual = {}) {
   for (const p of exportJson.pages || []) {
     const r = parsePage(p);
     if (r.skip) { skipped.push(r); continue; }
-    if (seen.has(r.id)) continue;
-    seen.add(r.id); cards.push(r);
+    const key = String(r.id).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key); cards.push(r);
   }
   cards.sort((a, b) => a.en.localeCompare(b.en));
   return { cards: attachGerman(cards, deNames, manual), skipped };

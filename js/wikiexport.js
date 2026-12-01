@@ -1,20 +1,20 @@
-// wikiexport.js — Quelltext des Export-Lesezeichens.
+// wikiexport.js — Quelltext des Export-Lesezeichens (Version 3).
 //
-// Das englische Wiki (wiki.wizard101central.com) lässt automatische Abrufe von
-// Servern nicht zu (Cloudflare). Im eigenen Browser kann man es lesen — aber
-// das Wiki BLOCKT Massenabrufe (gemessen beim Nutzer: Liste von 11.045 Spell-
-// Seiten ging, Special:Export und action=raw → HTTP 403, normale Seiten nach
-// kurzer Zeit dauerhaft gebremst). Den Schutz auszutricksen kommt nicht in
-// Frage. Deshalb (Nutzerentscheidung „gezielt + langsam“):
-//   • Man WÄHLT, was geholt wird: Schulen (Category:<Schule> Spells) und/oder
-//     einzelne Zaubernamen. Typisch 100–300 Seiten statt 11.000.
-//   • EINE Seite nach der anderen, ~3 s Pause.
-//   • HTTP 403/429 = Sperre: SOFORT aufhören (keine Wiederholungen, die das
-//     Wiki weiter belasten), Stand sichern, später weitermachen.
-//   • Bereits geladene Seiten bleiben (IndexedDB) und kommen mit in jede Datei.
-//
-// Ergebnis ist EINE JSON-Datei (kind 'w101-wiki-export'), die man in der App
-// importiert (Einstellungen ▸ Karten) oder als data/wiki-export.json ins Repo legt.
+// Das englische Wiki (wiki.wizard101central.com) sperrt Server-Abrufe und
+// blockt Massenabrufe auch aus dem Browser (beim Nutzer gemessen: api.php 404,
+// Special:Export/action=raw 403, viele Einzelseiten → dauerhaft gebremst). Den
+// Schutz auszutricksen kommt nicht in Frage. Deshalb holt das Lesezeichen nur,
+// was der Rechner braucht (Nutzerwunsch, abgeleitet aus einem echten Auszug):
+//   • Kartenliste je Schule aus der Seite „Spell:<Schule> School Spells“ —
+//     die dient NUR als Liste, sie wird nicht exportiert.
+//   • Je Karte EINE Seite, ~3 s Pause, daraus nur die Infobox-Felder
+//     (School, Pip Cost, School/Shadow Pip Cost, Accuracy, Type, Spell
+//     Description) — kompakt, kein Seitenballast.
+//   • Weggelassen: Monster-Zauber („cast by Creatures“ + „cannot be trained“),
+//     Typen ohne Schadensbezug (nur Damage/Charm/Ward/Global/Aura/Enchantment
+//     bleiben), doppelte Schreibweisen (Titel ohne Groß/Klein).
+//   • HTTP 403/429 = sofort aufhören, später „Weitermachen“.
+//   • Version 3 leert beim ersten Start den GESAMTEN alten Zwischenspeicher.
 //
 // EXPORT_SOURCE ist eine reine Funktion ohne Abhängigkeiten: sie wird per
 // toString() zu einem javascript:-Lesezeichen (bookmarklet()). REGELN dafür:
@@ -80,45 +80,65 @@ export function EXPORT_SOURCE() {
     const putPage = async (p) => { if (!db) { mem.set(p.title, p); return; } await idb('readwrite', (st) => st.put(p)); };
     const doneTitles = async () => (db ? new Set(await idb('readonly', (st) => st.getAllKeys())) : new Set(mem.keys()));
     const allPages = async () => (db ? await idb('readonly', (st) => st.getAll()) : [...mem.values()]);
-    const STATE = 'w101x_state2';
+    const STATE = 'w101x_state3';
     const loadState = () => { try { return JSON.parse(localStorage.getItem(STATE)) || null; } catch (e) { return null; } };
     const saveState = (st) => { try { localStorage.setItem(STATE, JSON.stringify(st)); } catch (e) {} };
-    const clearAll = async () => { localStorage.removeItem(STATE); localStorage.removeItem('w101x_state'); if (db) await idb('readwrite', (st) => st.clear()); mem.clear(); };
-    localStorage.removeItem('w101x_state');
+    const clearAll = async () => { ['w101x_state', 'w101x_state2', STATE].forEach((k) => localStorage.removeItem(k)); if (db) await idb('readwrite', (st) => st.clear()); mem.clear(); };
+    if (localStorage.getItem('w101x_v3') !== '1') { await clearAll(); localStorage.setItem('w101x_v3', '1'); }
 
     const cfg = (k) => { try { if (window.mw && mw.config && mw.config.get(k) != null) return mw.config.get(k); } catch (e) {} try { if (window.RLCONF && RLCONF[k] != null) return RLCONF[k]; } catch (e) {} return null; };
     const idx = cfg('wgScript') ? O + cfg('wgScript') : ((document.querySelector('a[href*="index.php"]') || {}).href || O + '/wiki/index.php').replace(/\?.*$/, '');
     const page = (title, extra) => idx + '?title=' + encodeURIComponent(title) + (extra || '');
     const wikiUrl = (t) => O + '/wiki/' + encodeURIComponent(t.replace(/ /g, '_')).replace(/%3A/g, ':').replace(/%2F/g, '/');
+    const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
-    const extract = (html) => {
+    const infobox = (html, title) => {
       const doc = parseHtml(html);
       const root = doc.querySelector('#mw-content-text') || doc.body;
-      root.querySelectorAll('script,style,noscript,.navbox,#toc,.printfooter').forEach((n) => n.remove());
       root.querySelectorAll('img').forEach((img) => {
         const alt = (img.getAttribute('alt') || img.getAttribute('title') || '').replace(/^\(icon\)\s*/i, '').replace(/\.(png|gif|jpe?g|svg)$/i, '');
         img.replaceWith(doc.createTextNode(alt ? ' ' + alt + ' ' : ' '));
       });
-      const rows = [...root.querySelectorAll('tr')].slice(0, 40).map((tr) => [...tr.children].map((c) => (c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ')).filter(Boolean);
-      const text = (root.textContent || '').replace(/\s+/g, ' ').trim();
-      return { content: ('ROWS:\n' + rows.join('\n') + '\nTEXT:\n' + text).slice(0, 5000), raw: (root.innerHTML || '').slice(0, 20000) };
+      const ib = root.querySelector('table.infobox');
+      if (!ib) return null;
+      const f = { title, format: 'fields' };
+      const rows = [...ib.querySelectorAll('tr')];
+      const head = rows[0] ? clean(rows[0].textContent) : '';
+      if (head) f.name = head;
+      let descNext = false;
+      rows.forEach((tr) => {
+        const cells = [...tr.children];
+        const txt = clean(tr.textContent);
+        if (descNext) { if (txt) { f.description = txt; descNext = false; } return; }
+        if (/^spell description$/i.test(txt)) { descNext = true; return; }
+        if (cells.length !== 2) return;
+        const k = clean(cells[0].textContent);
+        const v = clean(cells[1].textContent);
+        if (/^school$/i.test(k)) f.school = v;
+        else if (/^pip cost$/i.test(k)) f.pips = v;
+        else if (/(school|shadow) pip cost/i.test(k)) f.schoolPips = v;
+        else if (/^accuracy$/i.test(k)) f.accuracy = v;
+        else if (/^type$/i.test(k)) f.type = v;
+      });
+      const text = root.textContent || '';
+      f.creatureOnly = /This Spell is cast by Creatures/i.test(text) && /This Spell cannot be trained/i.test(text);
+      return f;
     };
+    const relevant = (f) => !!f && !f.creatureOnly && /damage|charm|ward|global|aura|enchant/i.test(f.type || '') && !!f.description;
 
     const finish = async (note) => {
       clear();
-      const every = await allPages();
-      const pages = every.filter((p) => !p.title.startsWith('~sample:'));
-      const samples = every.filter((p) => p.title.startsWith('~sample:')).map((p) => ({ title: p.title.slice(8), html: p.content }));
-      if (!pages.length) { line('Noch keine Seiten geladen.'); button('Zurück', menu); return; }
-      const head = JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: O, mode: 'html', exportedAt: new Date().toISOString(), samples });
+      const pages = (await allPages()).filter((p) => p.format === 'fields');
+      if (!pages.length) { line((note ? note + '\n' : '') + 'Noch keine Karten geladen.'); button('Zurück', menu); return; }
+      const head = JSON.stringify({ kind: 'w101-wiki-export', v: 3, source: O, mode: 'fields', exportedAt: new Date().toISOString() });
       const parts = [head.slice(0, -1) + ',"pages":['];
       pages.forEach((p, i) => { parts.push((i ? ',' : '') + JSON.stringify(p)); });
       parts.push(']}');
       const blob = new Blob(parts, { type: 'application/json' });
-      const name = 'w101-wiki-export-' + new Date().toISOString().slice(0, 10) + '.json';
+      const name = 'w101-karten-' + new Date().toISOString().slice(0, 10) + '.json';
       const file = new File([blob], name, { type: 'application/json' });
       const url = URL.createObjectURL(blob);
-      line((note ? note + '\n' : '') + 'Datei bereit: ' + pages.length + ' Seiten (' + (blob.size / 1048576).toFixed(1).replace('.', ',') + ' MB).', 'font-weight:600');
+      line((note ? note + '\n' : '') + 'Datei bereit: ' + pages.length + ' Karten (' + Math.max(1, Math.round(blob.size / 1024)) + ' KB).', 'font-weight:600');
       const status = el('div', 'margin-top:8px;font-size:13px;opacity:.85');
       button('Teilen / In Dateien sichern', async () => {
         try {
@@ -133,7 +153,7 @@ export function EXPORT_SOURCE() {
         status.textContent = 'Download gestartet — in Chrome/Edge im Menü unter „Downloads“, in Safari unter Dateien ▸ Downloads.';
       });
       button('Als Datei öffnen (neuer Tab)', () => { const w = window.open(url, '_blank'); status.textContent = w ? 'Im neuen Tab: Teilen ▸ „In Dateien sichern“.' : 'Neuer Tab wurde blockiert.'; });
-      button('Weitere Zauber holen', menu, '#8b97b5');
+      button('Weitere Schulen holen', menu, '#8b97b5');
       box.appendChild(status);
     };
 
@@ -142,68 +162,61 @@ export function EXPORT_SOURCE() {
       const msg = line('');
       const live = line('', 'margin-top:6px;font-size:12px;opacity:.75');
       const say = (t) => { msg.textContent = t; };
-      const tick = (t) => { live.textContent = t; };
       try {
-        if (state.queue.length) {
-          const tseen = new Set(state.titles);
-          const push = (t) => { if (t && !tseen.has(t) && /^(Spell|ItemCard|TreasureCard)[^:]*:/i.test(t)) { tseen.add(t); state.titles.push(t); } };
-          while (state.queue.length) {
-            const item = state.queue[0];
-            say('Liste: ' + item.name + ' … (' + state.titles.length + ' Zauber gefunden)');
-            const doc = parseHtml(await fetchText(item.url));
-            const before = state.titles.length;
-            doc.querySelectorAll('#mw-pages a[title]').forEach((l) => push(l.getAttribute('title')));
-            if (item.depth < 1) doc.querySelectorAll('#mw-subcategories a[title]').forEach((l) => { const t = l.getAttribute('title'); if (/^Category:/.test(t) && !state.cats.includes(t)) { state.cats.push(t); state.queue.push({ name: t.replace(/^Category:/, ''), url: page(t), depth: item.depth + 1 }); } });
-            if (item.depth === 0 && state.titles.length === before && !doc.querySelector('#mw-subcategories a')) state.missing.push(item.name);
-            const next = [...doc.querySelectorAll('#mw-pages a')].find((l) => /next page|nächste seite/i.test(l.textContent || ''));
-            const nextUrl = next ? new URL(next.getAttribute('href'), O).href : null;
-            if (nextUrl && nextUrl !== item.url) item.url = nextUrl; else state.queue.shift();
-            saveState(state);
-            await sleep(PAUSE);
-          }
+        const lower = new Set(state.titles.map((t) => t.toLowerCase()));
+        const push = (t) => { if (t && /^Spell:/.test(t) && !/School Spells$/i.test(t) && !lower.has(t.toLowerCase())) { lower.add(t.toLowerCase()); state.titles.push(t); } };
+        while (state.lists.length) {
+          const s = state.lists[0];
+          say('Kartenliste ' + s + ' …');
+          const listTitle = 'Spell:' + s + ' School Spells';
+          const listHtml = await fetchText(state.method === 'html' ? wikiUrl(listTitle) : page(listTitle, '&action=render')).catch(async (e) => {
+            if (e instanceof Blocked && state.method !== 'html') { state.method = 'html'; saveState(state); return fetchText(wikiUrl(listTitle)); }
+            throw e;
+          }).catch((e) => { if (e instanceof Blocked) throw e; return ''; });
+          const doc = parseHtml(listHtml);
+          const before = state.titles.length;
+          doc.querySelectorAll('table tr td:first-child a[title]').forEach((l) => push(l.getAttribute('title')));
+          if (state.titles.length === before) state.missing.push(s);
+          state.lists.shift();
+          saveState(state);
+          await sleep(PAUSE);
         }
         const have = await doneTitles();
         const todo = state.titles.filter((t) => !have.has(t));
-        let samples = [...have].filter((t) => t.startsWith('~sample:')).length;
-        const startAt = Date.now();
         for (let i = 0; i < todo.length; i++) {
           const t = todo[i];
-          say('Lade ' + (i + 1) + ' / ' + todo.length + ': ' + t.replace(/^[^:]+:/, ''));
-          const left = Math.round(((todo.length - i) * (PAUSE + 600)) / 60000);
-          tick('Noch etwa ' + left + ' min · eine Seite alle ' + Math.round(PAUSE / 1000) + ' s, um das Wiki nicht zu belasten · Bildschirm anlassen');
-          let x;
-          try { x = extract(await fetchText(state.method === 'html' ? wikiUrl(t) : page(t, '&action=render'))); } catch (e) {
-            if (e instanceof Blocked && state.method !== 'html' && i === 0) { state.method = 'html'; saveState(state); x = extract(await fetchText(wikiUrl(t))); } else throw e;
+          say('Karte ' + (i + 1) + ' / ' + todo.length + ': ' + t.replace(/^Spell:/, ''));
+          live.textContent = 'Noch etwa ' + Math.max(1, Math.round(((todo.length - i) * (PAUSE + 700)) / 60000)) + ' min · eine Seite alle ' + Math.round(PAUSE / 1000) + ' s · Bildschirm anlassen · übersprungen: ' + state.skipped;
+          let html;
+          try { html = await fetchText(state.method === 'html' ? wikiUrl(t) : page(t, '&action=render')); } catch (e) {
+            if (e instanceof Blocked && state.method !== 'html' && i === 0 && !have.size) { state.method = 'html'; saveState(state); html = await fetchText(wikiUrl(t)); } else throw e;
           }
-          if (samples < 3) { await putPage({ title: '~sample:' + t, content: x.raw }); samples++; }
-          await putPage({ title: t, ns: null, content: x.content, format: 'text' });
-          await sleep(PAUSE + Math.round(Math.random() * 500));
+          const f = infobox(html, t);
+          if (relevant(f)) await putPage(f); else { await putPage({ title: t, format: 'skip' }); state.skipped++; saveState(state); }
+          await sleep(PAUSE + Math.round(Math.random() * 400));
         }
-        state.titles = [];
-        state.cats = [];
+        const miss = state.missing.length ? 'Keine Kartenliste gefunden für: ' + state.missing.join(', ') + '.' : '';
+        state.titles = []; state.missing = []; state.skipped = 0;
         saveState(state);
-        const miss = state.missing.length ? 'Nicht gefunden: ' + state.missing.join(', ') + ' (Name prüfen).' : '';
-        state.missing = [];
-        saveState(state);
-        await finish('Fertig' + (Date.now() - startAt > 1000 ? '' : '') + '. ' + miss);
+        await finish('Fertig. ' + miss);
       } catch (e) {
         clear();
-        if (e instanceof Blocked) line('Das Wiki sperrt gerade (' + e.message + '). Ich habe sofort aufgehört, um es nicht weiter zu belasten.\nDer Stand ist gespeichert. Bitte in 15–30 Minuten Seite neu laden und das Lesezeichen erneut antippen — es macht dort weiter.');
-        else line('Unterbrochen: ' + (e && e.message) + '\nDer Stand ist gespeichert — Seite neu laden und das Lesezeichen erneut antippen.');
+        if (e instanceof Blocked) line('Das Wiki sperrt gerade (' + e.message + '). Ich habe sofort aufgehört, um es nicht weiter zu belasten.\nDer Stand ist gespeichert. Bitte in 15–30 Minuten Seite neu laden und das Lesezeichen erneut antippen → „Weitermachen“.');
+        else line('Unterbrochen: ' + (e && e.message) + '\nDer Stand ist gespeichert — Seite neu laden und das Lesezeichen erneut antippen → „Weitermachen“.');
         button('Bisher Geladenes als Datei sichern', () => finish(''), '#8b97b5');
       }
     };
 
     const menu = async () => {
       clear();
-      const have = await doneTitles();
-      const loaded = [...have].filter((t) => !t.startsWith('~sample:')).length;
+      const pages = (await allPages()).filter((p) => p.format === 'fields');
       const saved = loadState();
       line('W101-Export', 'font-weight:700;font-size:17px');
-      line('Das Wiki erlaubt keine Massenabrufe. Wähle deshalb nur, was du brauchst — eine Seite alle ' + Math.round(PAUSE / 1000) + ' s, eine Schule dauert etwa 5–15 Minuten.' + (loaded ? '\nBereits geladen: ' + loaded + ' Seiten (bleiben erhalten).' : ''), 'font-size:13px;opacity:.85;margin:4px 0 8px');
-      if (saved && (saved.titles.length || saved.queue.length)) {
+      line('Holt nur Zauberkarten deiner Schulen (Schaden, Klingen, Fallen, Schilde, Global, Aura, Verzauberung) — eine Seite alle ' + Math.round(PAUSE / 1000) + ' s. Eine Schule dauert etwa 2–5 Minuten.' + (pages.length ? '\nBereits geladen: ' + pages.length + ' Karten.' : ''), 'font-size:13px;opacity:.85;margin:4px 0 8px');
+      if (saved && (saved.titles.length || saved.lists.length)) {
+        const have = await doneTitles();
         const rest = saved.titles.filter((t) => !have.has(t)).length;
-        button('Weitermachen (' + (saved.queue.length ? 'Liste unvollständig' : rest + ' Seiten offen') + ')', () => run(saved));
+        button('Weitermachen (' + (saved.lists.length ? 'Listen offen' : rest + ' Karten offen') + ')', () => run(saved));
       }
       const grid = el('div', 'display:grid;grid-template-columns:1fr 1fr;gap:6px');
       const checks = SCHOOLS.map(([en, de]) => {
@@ -215,20 +228,20 @@ export function EXPORT_SOURCE() {
         return cb;
       });
       box.appendChild(grid);
-      line('Oder bestimmte Zauber (englischer Name, eine Zeile je Zauber):', 'font-size:13px;margin-top:10px');
-      const ta = el('textarea', 'width:100%;height:80px;margin-top:4px;border-radius:8px;border:1px solid #333;background:#1b2440;color:#e8edf7;font:16px system-ui;padding:8px;box-sizing:border-box');
+      line('Zusätzlich einzelne Karten (englischer Name, eine pro Zeile):', 'font-size:13px;margin-top:10px');
+      const ta = el('textarea', 'width:100%;height:70px;margin-top:4px;border-radius:8px;border:1px solid #333;background:#1b2440;color:#e8edf7;font:16px system-ui;padding:8px;box-sizing:border-box');
       ta.placeholder = 'Fire Dragon\nStorm Shark';
       box.appendChild(ta);
       button('Starten', () => {
         const picked = checks.filter((c) => c.checked).map((c) => c.value);
-        const names = ta.value.split('\n').map((s) => s.trim()).filter(Boolean).map((s) => (/^[A-Za-z]+:/.test(s) ? s : 'Spell:' + s));
-        if (!picked.length && !names.length) { alert('Bitte mindestens eine Schule ankreuzen oder einen Zauber eintragen.'); return; }
-        const st = { method: (saved && saved.method) || 'render', titles: names, cats: [], missing: [], queue: picked.map((s) => ({ name: s + ' Spells', url: page('Category:' + s + ' Spells'), depth: 0 })) };
+        const names = ta.value.split('\n').map((s) => s.trim()).filter(Boolean).map((s) => (/^Spell:/i.test(s) ? s : 'Spell:' + s));
+        if (!picked.length && !names.length) { alert('Bitte mindestens eine Schule ankreuzen oder eine Karte eintragen.'); return; }
+        const st = { method: (saved && saved.method) || 'render', lists: picked, titles: names, missing: [], skipped: 0 };
         saveState(st);
         run(st);
       });
-      if (loaded) button('Datei mit ' + loaded + ' geladenen Seiten erstellen', () => finish(''), '#8b97b5');
-      if (loaded || saved) button('Alles Geladene löschen', async () => { if (confirm('Alle geladenen Seiten löschen?')) { await clearAll(); menu(); } }, '#3a4564');
+      if (pages.length) button('Datei mit ' + pages.length + ' Karten erstellen', () => finish(''), '#8b97b5');
+      button('Alles löschen und neu beginnen', async () => { if (confirm('Alle geladenen Karten löschen?')) { await clearAll(); menu(); } }, '#3a4564');
       button('Schließen', () => box.remove(), '#3a4564');
     };
 
