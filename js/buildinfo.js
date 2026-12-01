@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.7';
-export const BUILD_HASH = 'ab01620';
+export const BUILD      = '0.8';
+export const BUILD_HASH = 'a7c9e9e';
 
 export const CHANGELOG = [
+  {
+    "version": "0.8",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export auf dem iPhone robuster: speichert Zwischenstände und macht nach einem Abbruch beim nächsten Antippen weiter, hängende Anfragen werden nach 20 s wiederholt, Fortschritt mit Laufzeit und Schritt-Anzeige"
+    ]
+  },
   {
     "version": "0.7",
     "date": "01.12.2026",
