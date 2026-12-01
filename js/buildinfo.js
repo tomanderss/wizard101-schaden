@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.3';
-export const BUILD_HASH = '5e053ca';
+export const BUILD      = '0.4';
+export const BUILD_HASH = 'b542281';
 
 export const CHANGELOG = [
+  {
+    "version": "0.4",
+    "date": "01.12.2026",
+    "changes": [
+      "Update-Prüfung wartet jetzt, bis die neue Version fertig geladen ist (vorher erschien fälschlich „aktuell“); eine im Hintergrund geladene Version meldet sich mit einem Hinweis „Neu starten“"
+    ]
+  },
   {
     "version": "0.3",
     "date": "01.12.2026",
