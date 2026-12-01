@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.8';
-export const BUILD_HASH = 'a7c9e9e';
+export const BUILD      = '0.9';
+export const BUILD_HASH = '423c791';
 
 export const CHANGELOG = [
+  {
+    "version": "0.9",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export: das Wiki sperrt den Quelltext (HTTP 403) — das Lesezeichen liest jetzt automatisch die normalen Wiki-Seiten (3 parallel, bremst bei Sperren selbst ab) und macht beim gespeicherten Stand weiter"
+    ]
+  },
   {
     "version": "0.8",
     "date": "01.12.2026",
