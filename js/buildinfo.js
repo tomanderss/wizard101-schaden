@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.11';
-export const BUILD_HASH = '7b9f0e5';
+export const BUILD      = '0.12';
+export const BUILD_HASH = '3e0cf5a';
 
 export const CHANGELOG = [
+  {
+    "version": "0.12",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export neu: holt je Schule nur die Zauberkarten (Kartenliste aus der Schul-Übersicht), speichert nur Schule, Pips, Genauigkeit, Typ und Beschreibung, lässt Monster-Zauber und Dubletten weg und leert beim ersten Start den alten Zwischenspeicher",
+      "Kartenauswertung an echten Wiki-Texten korrigiert: Klingen/Fallen/Schilde/Global, Tausenderpunkte (z. B. 1.150), Drain-Schaden"
+    ]
+  },
   {
     "version": "0.11",
     "date": "01.12.2026",
