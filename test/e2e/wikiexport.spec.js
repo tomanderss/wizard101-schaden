@@ -28,7 +28,7 @@ async function fakeWiki(page, { scriptPath = '', namespaces = { 0: { id: 0, '*':
 
 async function runBookmarklet(page) {
   const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
-  await page.evaluate((c) => { navigator.canShare = undefined; new Function(c)(); }, code);
+  await page.evaluate((c) => { navigator.canShare = undefined; window.__w101xBackoff = 20; new Function(c)(); }, code);
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Herunterladen' }).click({ timeout: 60000 });
   const d = await dl;
@@ -59,15 +59,16 @@ test('Fehler zeigt die Ursache zum Abfotografieren', async ({ page }) => {
   });
   await page.goto('https://wiki.wizard101central.com/wiki/Wizard101_Wiki');
   const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
-  await page.evaluate((c) => new Function(c)(), code);
-  await expect(page.getByText(/Export fehlgeschlagen: keine Zaubertitel/)).toBeVisible();
+  await page.evaluate((c) => { window.__w101xBackoff = 20; new Function(c)(); }, code);
+  await expect(page.getByText(/Export unterbrochen: keine Zaubertitel/)).toBeVisible();
   await expect(page.getByText(/HTTP 403/)).toBeVisible();
 });
 
 // Wie beim echten Wiki (Screenshot des Nutzers: /w/api.php → HTTP 404): keine API.
-async function fakeHtmlWiki(page, { exportWorks = true } = {}) {
+async function fakeHtmlWiki(page, { exportWorks = true, contentDown = null } = {}) {
   const all = Array.from({ length: 95 }, (_, i) => `Spell:Html ${i}`);
   const posted = [];
+  const listed = [];
   await page.route('https://wiki.wizard101central.com/**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -76,6 +77,7 @@ async function fakeHtmlWiki(page, { exportWorks = true } = {}) {
       const title = url.searchParams.get('title');
       if (title === 'Special:AllPages') {
         const ns = url.searchParams.get('namespace');
+        if (ns) listed.push(ns);
         const opts = '<select name="namespace"><option value="0">(Main)</option><option value="500">Spell</option><option value="501">Spell talk</option></select>';
         if (ns !== '500') return route.fulfill({ contentType: 'text/html', body: `<html><body>${opts}</body></html>` });
         const from = Number(url.searchParams.get('from') || 0);
@@ -83,6 +85,7 @@ async function fakeHtmlWiki(page, { exportWorks = true } = {}) {
         const next = from + 60 < all.length ? `<div class="mw-allpages-nav"><a href="/wiki/index.php?title=Special:AllPages&amp;namespace=500&amp;from=${from + 60}">Next page (Spell:X)</a></div>` : '';
         return route.fulfill({ contentType: 'text/html', body: `<html><body>${opts}<div id="mw-content-text"><ul>${chunk}</ul>${next}<a href="/wiki/Main_Page" title="Main Page">x</a></div></body></html>` });
       }
+      if (contentDown && contentDown.down && (title === 'Special:Export' || url.searchParams.get('action') === 'raw')) return route.fulfill({ status: 503, body: 'busy' });
       if (title === 'Special:Export' && req.method() === 'POST') {
         if (!exportWorks) return route.fulfill({ status: 404, body: 'no export' });
         const titles = new URLSearchParams(req.postData()).get('pages').split('\n');
@@ -95,7 +98,7 @@ async function fakeHtmlWiki(page, { exportWorks = true } = {}) {
     return route.fulfill({ contentType: 'text/html', body: '<html><body><a href="/wiki/index.php?title=Special:UserLogin">Log in</a></body></html>' });
   });
   await page.goto('https://wiki.wizard101central.com/wiki/Main_Page');
-  return { posted };
+  return { posted, listed };
 }
 
 test('ohne API: Titel aus Special:AllPages (mit Blättern), Quelltext über Special:Export', async ({ page }) => {
@@ -120,6 +123,7 @@ test('Teilen scheitert (z. B. Chrome auf dem iPhone): verständlicher Hinweis, a
   const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
   await page.evaluate((c) => {
     navigator.canShare = () => true;
+    window.__w101xBackoff = 20;
     navigator.share = () => Promise.reject(Object.assign(new Error('NotAllowed'), { name: 'NotAllowedError' }));
     new Function(c)();
   }, code);
@@ -127,4 +131,34 @@ test('Teilen scheitert (z. B. Chrome auf dem iPhone): verständlicher Hinweis, a
   await expect(page.getByText(/Teilen ging nicht/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Herunterladen' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Als Datei öffnen (neuer Tab)' })).toBeVisible();
+});
+
+test('Abbruch mitten im Export: erneutes Antippen macht beim Zwischenstand weiter', async ({ page }) => {
+  test.setTimeout(120000);
+  const down = { down: true };
+  const { listed } = await fakeHtmlWiki(page, { contentDown: down });
+  const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
+  await page.evaluate((c) => { window.__w101xBackoff = 10; new Function(c)(); }, code);
+  await expect(page.getByText(/Export unterbrochen/)).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText(/Titel: 95/)).toBeVisible();
+  const listedFirst = listed.length;
+  down.down = false;
+  const data = await runBookmarklet(page);
+  expect(data.pages).toHaveLength(95);
+  expect(listed.length).toBe(listedFirst);
+  await expect(page.getByText(/mit Zwischenstand fortgesetzt/)).toBeVisible();
+});
+
+test('hängende Anfrage wird nach der Zeitgrenze abgebrochen und wiederholt', async ({ page }) => {
+  let hung = 0;
+  await fakeWiki(page, { scriptPath: '' });
+  await page.route('https://wiki.wizard101central.com/api.php?*allpages*', async (route) => {
+    if (hung++ === 0) { await new Promise((r) => setTimeout(r, 3000)); return route.abort(); }
+    return route.fallback();
+  });
+  const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
+  await page.evaluate((c) => { navigator.canShare = undefined; window.__w101xBackoff = 10; window.__w101xTimeout = 500; new Function(c)(); }, code);
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Herunterladen' }).click({ timeout: 60000 });
+  expect(JSON.parse(readFileSync(await (await dl).path(), 'utf8')).pages).toHaveLength(70);
 });
