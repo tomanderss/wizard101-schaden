@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.5';
-export const BUILD_HASH = '712a38c';
+export const BUILD      = '0.6';
+export const BUILD_HASH = '6caf7b9';
 
 export const CHANGELOG = [
+  {
+    "version": "0.6",
+    "date": "01.12.2026",
+    "changes": [
+      "Wiki-Export funktioniert jetzt auch ohne Wiki-Schnittstelle: liest die Kartenliste über die normalen Wiki-Seiten und den Quelltext über die Export-Funktion des Wikis"
+    ]
+  },
   {
     "version": "0.5",
     "date": "01.12.2026",

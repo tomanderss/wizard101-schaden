@@ -1,1 +1,0 @@
-Wiki-Export funktioniert jetzt auch ohne Wiki-Schnittstelle: liest die Kartenliste über die normalen Wiki-Seiten und den Quelltext über die Export-Funktion des Wikis
