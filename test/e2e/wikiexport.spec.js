@@ -1,0 +1,64 @@
+import { test, expect } from '@playwright/test';
+import { bookmarklet } from '../../js/wikiexport.js';
+import { readFileSync } from 'node:fs';
+
+// Das Lesezeichen gegen ein NACHGEBAUTES Wiki (page.route, kein Netz): die
+// API liegt — wie bei vielen MediaWikis — NICHT unter /wiki/api.php, sondern
+// wird über wgScriptPath gefunden.
+const SPELLS = Array.from({ length: 70 }, (_, i) => ({ title: `Spell:Test ${i}`, content: `{{SpellInfobox\n|school = Fire\n|description = Deals ${100 + i} Fire Damage\n}}` }));
+
+async function fakeWiki(page, { scriptPath = '', namespaces = { 0: { id: 0, '*': '' }, 500: { id: 500, '*': 'Spell' }, 501: { id: 501, '*': 'Spell talk' } } } = {}) {
+  await page.route('https://wiki.wizard101central.com/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === `${scriptPath}/api.php`) {
+      const q = url.searchParams;
+      if (q.get('meta') === 'siteinfo') return route.fulfill({ json: { query: { namespaces } } });
+      const from = Number(q.get('gapcontinue') || q.get('gcmcontinue') || 0);
+      const slice = SPELLS.slice(from, from + 50);
+      const pages = Object.fromEntries(slice.map((p, i) => [i, { title: p.title, ns: 500, revisions: [{ slots: { main: { '*': p.content } } }] }]));
+      const body = { query: { pages } };
+      if (from + 50 < SPELLS.length) body.continue = q.get('generator') === 'allpages' ? { gapcontinue: String(from + 50), continue: 'gapcontinue||' } : { gcmcontinue: String(from + 50), continue: 'gcmcontinue||' };
+      return route.fulfill({ json: body });
+    }
+    if (url.pathname.endsWith('api.php')) return route.fulfill({ status: 404, body: 'not found' });
+    return route.fulfill({ contentType: 'text/html', body: `<html><head><script>window.RLCONF={wgScriptPath:${JSON.stringify(scriptPath)}};</script></head><body><h1>Wiki</h1></body></html>` });
+  });
+  await page.goto('https://wiki.wizard101central.com/wiki/Wizard101_Wiki');
+}
+
+async function runBookmarklet(page) {
+  const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
+  const dl = page.waitForEvent('download');
+  await page.evaluate((c) => { navigator.canShare = undefined; new Function(c)(); }, code);
+  const d = await dl;
+  return JSON.parse(readFileSync(await d.path(), 'utf8'));
+}
+
+test('Export findet die API über wgScriptPath und liest alle Seiten (mit Fortsetzung)', async ({ page }) => {
+  await fakeWiki(page, { scriptPath: '' });
+  const data = await runBookmarklet(page);
+  expect(data.kind).toBe('w101-wiki-export');
+  expect(data.pages).toHaveLength(70);
+  expect(data.api).toBe('/api.php');
+  await expect(page.getByText(/Fertig: 70 Seiten/)).toBeVisible();
+});
+
+test('Export mit /w/-Pfad und ohne eigenen Namensraum (Kategorie-Weg)', async ({ page }) => {
+  await fakeWiki(page, { scriptPath: '/w', namespaces: { 0: { id: 0, '*': '' }, 14: { id: 14, '*': 'Category' } } });
+  const data = await runBookmarklet(page);
+  expect(data.pages).toHaveLength(70);
+  expect(data.api).toBe('/w/api.php');
+});
+
+test('Fehler zeigt die Ursache zum Abfotografieren', async ({ page }) => {
+  await page.route('https://wiki.wizard101central.com/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname.endsWith('api.php')) return route.fulfill({ status: 403, contentType: 'text/html', body: '<html>Just a moment...</html>' });
+    return route.fulfill({ contentType: 'text/html', body: '<html><body>Wiki</body></html>' });
+  });
+  await page.goto('https://wiki.wizard101central.com/wiki/Wizard101_Wiki');
+  const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
+  await page.evaluate((c) => new Function(c)(), code);
+  await expect(page.getByText(/keine Wiki-Schnittstelle erreichbar/)).toBeVisible();
+  await expect(page.getByText(/HTTP 403/)).toBeVisible();
+});
