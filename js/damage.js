@@ -160,3 +160,24 @@ export function verdict(values, hp) {
   const chance = values.length ? ok / values.length : 0;
   return { state: chance >= 1 ? 'sure' : chance > 0 ? 'maybe' : 'no', chance };
 }
+
+/**
+ * EIN Gesamturteil aus normal + kritisch (Nutzerwunsch: kein eigener
+ * Krit-Block, alles in einer Anzeige). state: 'sure' | 'maybe' | 'crit' | 'no' | null.
+ */
+export function summarize(result, hp) {
+  if (!result || !result.normal) return { state: null, text: '', factor: null };
+  const base = result.normal.steps && result.normal.steps[0] ? result.normal.steps[0].value : 0;
+  const factor = base > 0 ? result.normal.avg / base : null;
+  const h = Number(hp) || 0;
+  if (!h || !result.hp) return { state: null, text: '', factor };
+  const n = result.hp.normal;
+  const c = result.hp.crit;
+  const pct = (x) => Math.round(x * 100) + ' %';
+  const fmt = (x) => Number(x).toLocaleString('de-DE');
+  if (n.state === 'sure') return { state: 'sure', text: 'Reicht sicher', factor };
+  if (n.state === 'maybe') return { state: 'maybe', text: 'Reicht zu ' + pct(n.chance) + (c.state === 'sure' ? ' · mit Krit sicher' : ''), factor };
+  if (c.state === 'sure') return { state: 'crit', text: 'Nur mit Krit — dann sicher', factor };
+  if (c.state === 'maybe') return { state: 'crit', text: 'Nur mit Krit — zu ' + pct(c.chance), factor };
+  return { state: 'no', text: 'Reicht nicht — fehlen ' + fmt(h - result.normal.max) + ' (mit Krit ' + fmt(h - result.crit.max) + ')', factor };
+}

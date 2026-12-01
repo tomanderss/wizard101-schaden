@@ -107,3 +107,17 @@ describe('Auswertung', () => {
     assert.equal(r.normal.avg, 500);
   });
 });
+
+describe('Gesamturteil (normal + kritisch in einer Anzeige)', async () => {
+  const { summarize } = await import('../../js/damage.js');
+  const r = (hp) => evaluate({ school: 'fire', min: 400, max: 500 }, { mods: [{ kind: 'blade', pct: 100 }] }, { hp });
+  test('Faktor = Ø-Ergebnis / Grundschaden', () => { assert.equal(summarize(r(0), 0).factor, 2); });
+  test('Stufen', () => {
+    assert.equal(summarize(r(700), 700).state, 'sure');
+    assert.match(summarize(r(900), 900).text, /^Reicht zu \d+ % · mit Krit sicher$/);
+    assert.deepEqual([summarize(r(1500), 1500).state, summarize(r(1500), 1500).text], ['crit', 'Nur mit Krit — dann sicher']);
+    assert.match(summarize(r(1900), 1900).text, /^Nur mit Krit — zu \d+ %$/);
+    assert.equal(summarize(r(5000), 5000).text, 'Reicht nicht — fehlen 4.000 (mit Krit 3.000)');
+    assert.equal(summarize(r(0), 0).state, null);
+  });
+});

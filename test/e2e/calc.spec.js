@@ -45,8 +45,8 @@ test('Spanne im Schnellmodus und Ampel gegen HP', async ({ page }) => {
   await page.locator('.base-max').fill('500');
   await page.locator('.hp-input').fill('450');
   await expect(page.locator('.res-normal')).toHaveText('400 – 500');
-  await expect(page.locator('.res-col').first()).toHaveClass(/v-maybe/);
-  await expect(page.locator('.res-col.crit .res-verdict')).toHaveText('Reicht sicher');
+  await expect(page.locator('.result')).toHaveClass(/v-maybe/);
+  await expect(page.locator('.res-verdict')).toHaveText(/^Reicht zu \d+ % · mit Krit sicher$/);
 });
 
 test('Rundungsregel live: 335 × 1,06 = 355', async ({ page }) => {
@@ -64,7 +64,7 @@ test('Karte: deutsch/englisch suchen, Schule wird festgelegt', async ({ page }) 
   await expect(page.locator('.cb-name')).toHaveText('Feuerdrache');
   await expect(page.locator('.res-normal')).toHaveText('240 – 280');
   await expect(page.locator('.res-crit')).toHaveText('480 – 560');
-  await expect(page.locator('.res-dot')).toContainText('100');
+  await expect(page.locator('.rchip', { hasText: 'DoT' })).toContainText('100×3');
   await expect(page.locator('.school-row .s-ice')).toBeDisabled();
 });
 
@@ -84,8 +84,8 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await page.locator('.resist-input').fill('20');
   await expect(page.locator('.res-normal')).toHaveText(/^1\.248 – /);
   await page.locator('.hp-input').fill('2000');
-  await expect(page.locator('.res-col').first()).toHaveClass(/v-no/);
-  await expect(page.locator('.res-col.crit')).toHaveClass(/v-sure/);
+  await expect(page.locator('.result')).toHaveClass(/v-crit/);
+  await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
 });
 
 test('Profil wechseln auf dem Startbildschirm', async ({ page }) => {
@@ -167,4 +167,16 @@ test('Erklärung zur gewählten Multiplikator-Art', async ({ page }) => {
   await open(page);
   await page.locator('.seg.kinds .qk-trap').click();
   await expect(page.locator('.kind-hint').filter({ hasText: 'Gegner' }).first()).toContainText('mehr Schaden');
+});
+
+test('EINE Ergebnisanzeige: Spanne, Ø, Krit, Faktor und Urteil zusammen', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'blade', 50);
+  await page.locator('.hp-input').fill('2500');
+  await expect(page.locator('.res-col')).toHaveCount(0);
+  await expect(page.locator('.res-normal')).toHaveText('1.500');
+  await expect(page.locator('.res-factor')).toHaveText('×1,50');
+  await expect(page.locator('.rchip.crit')).toContainText('3.000');
+  await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
 });

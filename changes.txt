@@ -1,2 +1,4 @@
-Wiki-Export neu: holt je Schule nur die Zauberkarten (Kartenliste aus der Schul-Übersicht), speichert nur Schule, Pips, Genauigkeit, Typ und Beschreibung, lässt Monster-Zauber und Dubletten weg und leert beim ersten Start den alten Zwischenspeicher
-Kartenauswertung an echten Wiki-Texten korrigiert: Klingen/Fallen/Schilde/Global, Tausenderpunkte (z. B. 1.150), Drain-Schaden
+Neues Design: dunkel, klar und futuristisch, Akzentfarbe folgt der gewählten Schule, weiche Übergänge und mitlaufende Zahlen
+Ein einziges Ergebnis statt zwei Spalten: Schaden, Durchschnitt, kritischer Treffer, Gesamtfaktor, Schaden über Zeit und Urteil gegen die Gegner-HP auf einen Blick
+Eigene Karten: Pips einstellbar (auch X-Pip-Zauber)
+Kartenbilder: eigenes Bild (z. B. Screenshot) für jede Karte hochladen — erscheint im Rechner und in der Kartenübersicht

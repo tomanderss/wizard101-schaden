@@ -62,13 +62,17 @@ export function makeCustom(f) {
   if (kind === 'damage') {
     const min = Math.max(0, Math.round(Number(f.min) || 0));
     const max = Math.max(min, Math.round(Number(f.max) || min));
-    const card = { id, en: name, name, de: name, kind, school, pips: Number(f.pips) || 0, min, max, source: 'custom' };
+    const perPip = !!f.perPip;
+    const pips = perPip ? 'X' : Math.max(0, Math.min(14, Math.round(Number(f.pips) || 0)));
+    const card = { id, en: name, name, de: name, kind, school, pips, min, max, source: 'custom' };
+    if (perPip) card.perPip = true;
     const dt = Math.round(Number(f.dotTotal) || 0);
     if (dt > 0) card.dot = { total: dt, rounds: Math.max(1, Math.round(Number(f.dotRounds) || 3)) };
     return card;
   }
-  if (kind === 'enchant') return { id, en: name, name, de: name, kind, school: 'any', flat: Math.round(Number(f.flat) || 0), source: 'custom' };
-  return { id, en: name, name, de: name, kind, school, pct: Number(f.pct) || 0, source: 'custom' };
+  const pips = Math.max(0, Math.min(14, Math.round(Number(f.pips) || 0)));
+  if (kind === 'enchant') return { id, en: name, name, de: name, kind, school: 'any', flat: Math.round(Number(f.flat) || 0), pips, source: 'custom' };
+  return { id, en: name, name, de: name, kind, school, pct: Number(f.pct) || 0, pips, source: 'custom' };
 }
 
 export async function fetchBundled(url = './data/cards.json') {
