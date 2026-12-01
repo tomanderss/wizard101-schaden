@@ -90,3 +90,19 @@ describe('Export-Lesezeichen', () => {
     assert.match(code, /api\.php/);
   });
 });
+
+describe('Gerenderte Seiten (Wiki lehnt Quelltext mit 403 ab)', () => {
+  test('Felder aus Tabellenzeilen, Schaden aus dem Text', () => {
+    const content = 'ROWS:\nSchool | Fire\nPip Cost | 7\nType | Damage\nDescription | Deals 240-280 Fire Damage and 300 Fire Damage over 3 Rounds to all enemies\nTEXT:\nFire Dragon ...';
+    const c = parsePage({ title: 'Spell:Fire Dragon', format: 'text', content });
+    assert.deepEqual([c.kind, c.min, c.max, c.school, c.pips, c.dot.total, c.aoe], ['damage', 240, 280, 'fire', 7, 300, true]);
+  });
+  test('ohne passende Zeilen: Seitentext als Beschreibung', () => {
+    const c = parsePage({ title: 'Spell:Storm Shark', format: 'text', content: 'ROWS:\nTEXT:\nStorm Shark Deals 425 Storm Damage to target' });
+    assert.deepEqual([c.kind, c.min, c.school], ['damage', 425, 'storm']);
+  });
+  test('Klinge aus gerenderter Seite', () => {
+    const c = parsePage({ title: 'Spell:Fireblade', format: 'text', content: 'ROWS:\nSchool | Fire\nType | Charm\nDescription | +35% to next Fire spell\nTEXT:\n…' });
+    assert.deepEqual([c.kind, c.pct, c.school], ['blade', 35, 'fire']);
+  });
+});

@@ -209,45 +209,94 @@ export function EXPORT_SOURCE() {
         }
         const have = await doneTitles();
         const todo = state.titles.filter((t) => !have.has(t));
-        let exportOk = state.exportOk !== false;
-        let fails = 0;
         const total = state.titles.length;
-        for (let i = 0; i < todo.length; i += 40) {
-          const batch = todo.slice(i, i + 40);
-          let got = [];
-          if (exportOk) {
+        const extract = (html) => {
+          const doc = parseHtml(html);
+          const root = doc.querySelector('#mw-content-text') || doc.body;
+          root.querySelectorAll('script,style,noscript,.navbox,#toc,.printfooter').forEach((n) => n.remove());
+          root.querySelectorAll('img').forEach((img) => {
+            const alt = (img.getAttribute('alt') || img.getAttribute('title') || '').replace(/^\(icon\)\s*/i, '').replace(/\.(png|gif|jpe?g|svg)$/i, '');
+            img.replaceWith(doc.createTextNode(alt ? ' ' + alt + ' ' : ' '));
+          });
+          const rows = [...root.querySelectorAll('tr')].slice(0, 40).map((tr) => [...tr.children].map((c) => (c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ')).filter(Boolean);
+          const text = (root.textContent || '').replace(/\s+/g, ' ').trim();
+          return { content: ('ROWS:\n' + rows.join('\n') + '\nTEXT:\n' + text).slice(0, 5000), raw: (root.innerHTML || '').slice(0, 20000) };
+        };
+        const wikiUrl = (t) => O + '/wiki/' + encodeURIComponent(t.replace(/ /g, '_')).replace(/%3A/g, ':').replace(/%2F/g, '/');
+        const methods = {
+          export: async (batch) => {
+            const xml = await fetchText(page('Special:Export'), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ pages: batch.join('\n'), curonly: '1', action: 'submit' }) });
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            const out = [];
+            doc.querySelectorAll('page').forEach((p) => {
+              const t = p.querySelector('title');
+              const txt = p.querySelector('revision text');
+              if (t) out.push({ title: t.textContent, content: trim(txt ? txt.textContent : '') });
+            });
+            if (!out.length) throw new Error('leer');
+            return out;
+          },
+          raw: async (batch) => [{ title: batch[0], content: trim(await fetchText(page(batch[0], '&action=raw'))) }],
+          render: async (batch) => { const x = extract(await fetchText(page(batch[0], '&action=render'))); return [{ title: batch[0], content: x.content, format: 'text', raw: x.raw }]; },
+          html: async (batch) => { const x = extract(await fetchText(wikiUrl(batch[0]))); return [{ title: batch[0], content: x.content, format: 'text', raw: x.raw }]; },
+        };
+        if (todo.length && !state.method) {
+          say('Schritt 2 von 2 — prüfe, wie sich die Seiten lesen lassen …');
+          for (const m of ['export', 'raw', 'render', 'html']) {
             try {
-              const xml = await retry(() => fetchText(page('Special:Export'), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ pages: batch.join('\n'), curonly: '1', action: 'submit' }) }));
-              const doc = new DOMParser().parseFromString(xml, 'application/xml');
-              doc.querySelectorAll('page').forEach((p) => {
-                const t = p.querySelector('title');
-                const txt = p.querySelector('revision text');
-                const ns = p.querySelector('ns');
-                if (t) got.push({ title: t.textContent, ns: ns ? Number(ns.textContent) : null, content: trim(txt ? txt.textContent : '') });
+              const r = await methods[m](todo.slice(0, m === 'export' ? 2 : 1));
+              if (r.length && r[0].content && r[0].content.length > 40) { state.method = m; break; }
+              errs.push(m + ': leer');
+            } catch (e) { errs.push(m + ': ' + e.message); }
+            await sleep(400);
+          }
+          if (!state.method) throw new Error('keine Seite lesbar (' + errs.slice(-4).join('; ') + ')');
+          saveState(state);
+        }
+        const per = state.method === 'export' ? 40 : 1;
+        const par = state.method === 'export' ? 1 : 3;
+        let pause = 250;
+        let blocked = 0;
+        let samples = [...have].filter((t) => t.startsWith('~sample:')).length;
+        for (let i = 0; i < todo.length; i += per * par) {
+          const groups = [];
+          for (let k = 0; k < par; k++) { const g = todo.slice(i + k * per, i + (k + 1) * per); if (g.length) groups.push(g); }
+          const results = await Promise.allSettled(groups.map((g) => methods[state.method](g)));
+          const got = [];
+          let failed = 0;
+          results.forEach((r, k) => {
+            if (r.status === 'fulfilled') {
+              r.value.forEach((p) => {
+                if (p.raw && samples < 4) { got.push({ title: '~sample:' + p.title, ns: null, content: p.raw }); samples++; }
+                got.push({ title: p.title, ns: null, content: p.content, format: p.format });
               });
-              if (!got.length) throw new Error('Special:Export leer');
-              const found = new Set(got.map((p) => p.title));
-              batch.forEach((t) => { if (!found.has(t)) got.push({ title: t, ns: null, content: '' }); });
-            } catch (e) { exportOk = false; state.exportOk = false; saveState(state); errs.push('Special:Export: ' + e.message + ' (weiter Seite für Seite)'); }
-          }
-          if (!got.length) {
-            for (const t of batch) {
-              try { got.push({ title: t, ns: null, content: trim(await retry(() => fetchText(page(t, '&action=raw')))) }); fails = 0; } catch (e) { errs.push(t + ': ' + e.message); fails++; }
-              if (fails >= 3) { await putPages(got); throw new Error('das Wiki antwortet gerade nicht (' + errs[errs.length - 1] + ')'); }
-              await sleep(120);
-            }
-          }
+              if (per > 1) { const found = new Set(r.value.map((p) => p.title)); groups[k].forEach((t) => { if (!found.has(t)) got.push({ title: t, ns: null, content: '' }); }); }
+            } else { failed++; errs.push(groups[k][0] + ': ' + (r.reason && r.reason.message)); }
+          });
           await putPages(got);
           got.forEach((p) => have.add(p.title));
-          say('Schritt 2 von 2 — Inhalte: ' + have.size + ' / ' + total + ' Seiten' + (exportOk ? '' : ' (Seite für Seite, dauert länger)') + ' …');
-          await sleep(250);
+          if (failed === groups.length) {
+            blocked++;
+            if (blocked >= 4) throw new Error('das Wiki blockt gerade (' + errs[errs.length - 1] + ') — in ein paar Minuten erneut antippen');
+            say('Wiki bremst — warte ' + (15 * blocked) + ' s und versuche es langsamer …');
+            pause = Math.min(pause * 2, 3000);
+            await sleep(15000 * blocked);
+            i -= per * par;
+            continue;
+          }
+          blocked = 0;
+          const done = have.size - samples;
+          say('Schritt 2 von 2 — Inhalte: ' + done + ' / ' + total + ' Seiten (' + state.method + ') …');
+          await sleep(pause);
         }
       }
 
       say('Datei wird erstellt …');
-      const pages = await allPages();
+      const every = await allPages();
+      const pages = every.filter((p) => !p.title.startsWith('~sample:'));
+      const samples = every.filter((p) => p.title.startsWith('~sample:')).map((p) => ({ title: p.title.slice(8), html: p.content }));
       if (!pages.length) throw new Error('keine Zauberseiten gefunden');
-      const head = JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: O, mode: state.mode, exportedAt: new Date().toISOString(), namespaces: state.spaces.map((n) => n.name), api: state.api ? short(state.api) : null, errors: errs.slice(-50) });
+      const head = JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: O, mode: state.mode, exportedAt: new Date().toISOString(), namespaces: state.spaces.map((n) => n.name), api: state.api ? short(state.api) : null, method: state.method || null, errors: errs.slice(-50), samples });
       const parts = [head.slice(0, -1) + ',"pages":['];
       pages.forEach((p, i) => { parts.push((i ? ',' : '') + JSON.stringify(p)); });
       parts.push(']}');

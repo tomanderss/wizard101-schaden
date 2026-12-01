@@ -85,9 +85,35 @@ export function baseName(title) {
  * Eine Wiki-Seite → eine Karte (oder {skip: Grund}).
  * Arten: damage | blade | weakness | trap | shield | global | aura | enchant
  */
+/**
+ * Gerenderte Seite (Export-Weg „html“/„render“, weil das Wiki Quelltext-Abrufe
+ * mit HTTP 403 ablehnt): `ROWS:` = Tabellenzeilen „Feld | Wert“, `TEXT:` =
+ * Seitentext, Icons als Wort (Bild-Alt-Text). Liefert dieselben Felder wie die
+ * Vorlage.
+ */
+export function renderedFields(content) {
+  const s = String(content || '');
+  const rowsPart = s.includes('ROWS:') ? s.slice(s.indexOf('ROWS:') + 5, s.includes('TEXT:') ? s.indexOf('TEXT:') : undefined) : '';
+  const text = s.includes('TEXT:') ? s.slice(s.indexOf('TEXT:') + 5).trim() : s;
+  const rows = rowsPart.split('\n').map((r) => r.trim()).filter(Boolean);
+  const row = (re) => {
+    for (const r of rows) {
+      const parts = r.split(' | ');
+      if (parts.length >= 2 && re.test(parts[0])) return parts.slice(1).join(' ');
+    }
+    return '';
+  };
+  return {
+    description: row(/^(description|effect|spell effect)s?:?$/i) || text,
+    type: row(/^(type|spell type)s?:?$/i),
+    school: row(/^school:?$/i),
+    pipcost: row(/^(pip ?cost|pips?|cost):?$/i),
+  };
+}
+
 export function parsePage(page) {
   const title = page.title || '';
-  const f = templateFields(page.content || '');
+  const f = page.format === 'text' ? renderedFields(page.content) : templateFields(page.content || '');
   const desc = cleanText(first(f, 'description', 'desc', 'effect', 'effects', 'spelleffect'));
   const type = cleanText(first(f, 'type', 'spelltype', 'spell type', 'category')).toLowerCase();
   const schoolRaw = cleanText(first(f, 'school', 'schoolname'));

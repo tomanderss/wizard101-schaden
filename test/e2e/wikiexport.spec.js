@@ -107,7 +107,7 @@ test('ohne API: Titel aus Special:AllPages (mit Blättern), Quelltext über Spec
   expect(data.mode).toBe('html');
   expect(data.pages).toHaveLength(95);
   expect(data.pages[0].content).toContain('Deals 100 Fire Damage & more');
-  expect(posted).toEqual([40, 40, 15]);
+  expect(posted).toEqual([2, 40, 40, 15]);
 });
 
 test('ohne API und ohne Special:Export: action=raw je Seite', async ({ page }) => {
@@ -161,4 +161,38 @@ test('hängende Anfrage wird nach der Zeitgrenze abgebrochen und wiederholt', as
   const dl = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Herunterladen' }).click({ timeout: 60000 });
   expect(JSON.parse(readFileSync(await (await dl).path(), 'utf8')).pages).toHaveLength(70);
+});
+
+test('Quelltext gesperrt (HTTP 403 wie beim echten Wiki): liest die normalen Seiten, Icons als Wort', async ({ page }) => {
+  test.setTimeout(120000);
+  const titles = Array.from({ length: 12 }, (_, i) => `Spell:Seite ${i}`);
+  await page.route('https://wiki.wizard101central.com/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.pathname.endsWith('api.php')) return route.fulfill({ status: 404, body: 'nope' });
+    const title = url.searchParams.get('title');
+    if (url.pathname === '/wiki/index.php' && title === 'Special:AllPages') {
+      const opts = '<select name="namespace"><option value="500">Spell</option></select>';
+      const ns = url.searchParams.get('namespace');
+      const list = ns ? titles.map((t) => `<a href="/wiki/${t}" title="${t}">${t}</a>`).join('') : '';
+      return route.fulfill({ contentType: 'text/html', body: `<html><body>${opts}<div id="mw-content-text">${list}</div></body></html>` });
+    }
+    if (url.pathname === '/wiki/index.php') return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (url.pathname.startsWith('/wiki/Spell:')) {
+      const body = `<html><body><div id="mw-content-text"><table class="infobox"><tr><th>School</th><td><img alt="(Icon) Storm.png" src="x.png"></td></tr><tr><th>Pip Cost</th><td>3</td></tr><tr><th>Description</th><td>Deals 425 <img alt="(Icon) Storm.png"> Damage</td></tr></table><script>ads()</script></div></body></html>`;
+      return route.fulfill({ contentType: 'text/html', body });
+    }
+    return route.fulfill({ contentType: 'text/html', body: '<html><body><a href="/wiki/index.php?title=Special:UserLogin">Log in</a></body></html>' });
+  });
+  await page.goto('https://wiki.wizard101central.com/wiki/Main_Page');
+  const data = await runBookmarklet(page);
+  expect(data.method).toBe('html');
+  expect(data.pages).toHaveLength(12);
+  expect(data.pages[0].format).toBe('text');
+  expect(data.pages[0].content).toContain('Deals 425 Storm Damage');
+  expect(data.samples.length).toBeGreaterThan(0);
+  const { buildCards } = await import('../../js/wikiparse.js');
+  const { cards } = buildCards(data);
+  expect(cards).toHaveLength(12);
+  expect([cards[0].min, cards[0].school, cards[0].pips]).toEqual([425, 'storm', 3]);
 });
