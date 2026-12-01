@@ -7,7 +7,7 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, SCHOOLS, DEFAULT_CURVE } from './damage.js';
+import { evaluate, summarize, SCHOOLS, DEFAULT_CURVE } from './damage.js';
 import { KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
@@ -83,6 +83,7 @@ const state = reactive({
   bundled: [], bundledMeta: null,
   imported: Store.load(KEYS.IMPORTED, null),
   custom: Store.load(KEYS.CUSTOM, []) || [],
+  images: Store.load(KEYS.IMAGES, {}) || {},
   browse: { query: '', kind: 'damage', school: null },
   picker: null,       // { mode: 'card'|'mod'|'enchant', kind, query, schoolFilter }
   form: null,         // eigene Karte anlegen
@@ -140,6 +141,9 @@ const result = computed(() => {
   catch (e) { log('error', 'Rechnung fehlgeschlagen', e); return null; }
 });
 
+const summary = computed(() => summarize(result.value, state.combat.hp));
+const fmtFactor = (f) => (f == null ? '' : '×' + f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
 const pickerResults = computed(() => {
   const p = state.picker;
   if (!p) return [];
@@ -159,6 +163,7 @@ watch(() => state.profiles, () => Store.save(KEYS.PROFILES, state.profiles), { d
 watch(() => state.activeId, (v) => Store.save(KEYS.ACTIVE, v));
 watch(() => state.settings, () => Store.save(KEYS.SETTINGS, state.settings), { deep: true });
 watch(() => state.custom, () => Store.save(KEYS.CUSTOM, state.custom), { deep: true });
+watch(() => state.images, () => { if (!Store.save(KEYS.IMAGES, state.images)) toast('Speicher voll — Bild nicht gespeichert'); }, { deep: true });
 function flushCombat() { clearTimeout(combatTimer); Store.save(KEYS.COMBAT, state.combat); }
 
 // ── Aktionen: Rechner ─────────────────────────────────────────────────────────
@@ -203,7 +208,7 @@ function useCard(c) {
 
 // ── Eigene Karten ─────────────────────────────────────────────────────────────
 function openForm(kind = 'damage') {
-  state.form = { id: null, kind, name: '', school: kind === 'damage' ? school.value : 'any', dmgMode: 'fixed', min: '', max: '', dot: false, dotTotal: '', dotRounds: 3, pct: '', flat: '' };
+  state.form = { id: null, kind, name: '', school: kind === 'damage' ? school.value : 'any', pips: kind === 'damage' ? 4 : 0, perPip: false, dmgMode: 'fixed', min: '', max: '', dot: false, dotTotal: '', dotRounds: 3, pct: '', flat: '', img: null };
   closePicker();
 }
 function editCustom(c) {
@@ -212,6 +217,7 @@ function editCustom(c) {
     dmgMode: c.max > c.min ? 'range' : 'fixed', min: c.min || '', max: c.max > c.min ? c.max : '',
     dot: !!c.dot, dotTotal: c.dot ? c.dot.total : '', dotRounds: c.dot ? c.dot.rounds : 3,
     pct: c.pct != null ? Math.abs(c.pct) : '', flat: c.flat || '',
+    pips: c.pips === 'X' ? 4 : (c.pips || 0), perPip: !!c.perPip, img: state.images[c.id] || null,
   };
 }
 function saveForm() {
@@ -229,8 +235,9 @@ function saveForm() {
     id: f.id || undefined, kind: f.kind, name: f.name, school: f.school,
     min: f.min, max: f.dmgMode === 'range' ? f.max : f.min,
     dotTotal: f.kind === 'damage' && f.dot ? f.dotTotal : '', dotRounds: f.dotRounds,
-    pct: sign * Math.abs(num(f.pct) || 0), flat: f.flat,
+    pct: sign * Math.abs(num(f.pct) || 0), flat: f.flat, pips: f.pips, perPip: f.kind === 'damage' && f.perPip,
   });
+  if (f.img) state.images[c.id] = f.img; else delete state.images[c.id];
   const i = state.custom.findIndex((x) => x.id === c.id);
   if (i >= 0) state.custom.splice(i, 1, c); else state.custom.push(c);
   log('app', i >= 0 ? 'Eigene Karte geändert' : 'Eigene Karte angelegt', { kind: c.kind });
@@ -242,6 +249,7 @@ function deleteFormCard() {
   if (!id) return;
   if (!confirm('Eigene Karte löschen?')) return;
   state.custom = state.custom.filter((c) => c.id !== id);
+  delete state.images[id];
   if (state.combat.cardId === id) state.combat.cardId = null;
   if (state.combat.enchant === id) state.combat.enchant = null;
   state.form = null;
@@ -252,6 +260,24 @@ function deleteCustom(id) {
   if (state.combat.cardId === id) state.combat.cardId = null;
   if (state.combat.enchant === id) state.combat.enchant = null;
 }
+
+// ── Kartenbilder (eigene Screenshots, verkleinert, nur lokal) ──────────────
+let imageTarget = null;
+function cardImg(c) { return (c && state.images[c.id]) || null; }
+async function readImage(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return null;
+  try { return await Store.imageToDataUrl(file); } catch (e) { log('error', 'Bild nicht lesbar', e); toast('Bild nicht lesbar'); return null; }
+}
+async function pickFormImage(ev) { const d = await readImage(ev); if (d && state.form) state.form.img = d; }
+function chooseImageFor(c) { imageTarget = c.id; document.getElementById('img-input')?.click(); }
+async function onImageInput(ev) {
+  const d = await readImage(ev);
+  if (d && imageTarget) { state.images[imageTarget] = d; log('app', 'Kartenbild gesetzt'); toast('Bild gespeichert'); }
+  imageTarget = null;
+}
+function removeImage(id) { delete state.images[id]; }
 
 // ── Profile ───────────────────────────────────────────────────────────────────
 function addProfile() {
@@ -381,21 +407,50 @@ function stepText(s) {
 }
 const modLabel = (m) => (m.cardId ? m.name : (QUICK_KINDS.find((q) => q.kind === m.kind)?.label || KINDS[m.kind]));
 
+const SCHOOL_COLOR = { fire: '#ff6a3d', ice: '#5ccfff', storm: '#b07cff', myth: '#ffd23d', life: '#4dea8a', death: '#c3c9d6', balance: '#f0a95b', sun: '#ffb347', moon: '#c9b6ff', star: '#ffe36e', shadow: '#9a86c8', any: '#8b97b5' };
+const schoolColor = (s) => SCHOOL_COLOR[s] || SCHOOL_COLOR.any;
+
+/** Zahl, die weich auf den neuen Wert zuläuft (nur Text, kein Layout-Sprung). */
+const AnimNum = {
+  props: { v: { type: Number, default: 0 } },
+  data() { return { shown: this.v }; },
+  watch: {
+    v(to, from) {
+      cancelAnimationFrame(this._raf);
+      const start = performance.now();
+      const a = Number(from) || 0;
+      const dur = 320;
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        this.shown = Math.round(a + (to - a) * e);
+        if (t < 1) this._raf = requestAnimationFrame(step);
+      };
+      this._raf = requestAnimationFrame(step);
+    },
+  },
+  beforeUnmount() { cancelAnimationFrame(this._raf); },
+  template: '<span class="anum">{{ shown.toLocaleString(\'de-DE\') }}</span>',
+};
+
 const App = {
+  components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
+      state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
-      openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, addProfile, deleteProfile, copyStatsToAll, numInput,
+      openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
   },
   template: `
-<div class="app">
+<div class="app" :style="{ '--acc': schoolColor(school) }">
+  <div class="bg-glow" aria-hidden="true"></div>
+  <input id="img-input" type="file" accept="image/*" hidden @change="onImageInput">
   <!-- ═══════════ SCHNELLRECHNER (Startbildschirm) ═══════════ -->
   <section v-if="state.screen==='calc'" class="screen calc">
     <header class="topbar">
@@ -436,7 +491,8 @@ const App = {
         <template v-else>
           <button class="card-btn" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
             <template v-if="card">
-              <span class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 22)"></span>
+              <img v-if="cardImg(card)" class="card-thumb" :src="cardImg(card)" alt="">
+              <span v-else class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 22)"></span>
               <span class="cb-main">
                 <span class="cb-name">{{ displayName(card) }}</span>
                 <span class="cb-sub"><span v-if="card.de && card.en && card.de!==card.en">{{ card.en }} · </span>{{ card.pips }} Pips<span v-if="card.source && card.source!=='spell'"> · {{ SOURCE_LABEL[card.source] }}</span></span>
@@ -507,35 +563,35 @@ const App = {
       <button class="btn ghost reset-btn" @click="resetAll">Alles zurücksetzen</button>
     </div>
 
-    <!-- Ergebnis — live, immer sichtbar -->
-    <footer class="result" :class="{ empty: !result }">
+    <!-- Ergebnis — EINE Anzeige: Spanne, Urteil, Krit, Faktor, DoT (Nutzerwunsch) -->
+    <footer class="result" :class="[{ empty: !result }, summary.state ? 'v-' + summary.state : '']">
       <template v-if="result && result.normal">
-        <div class="res-cols">
-          <div class="res-col" :class="result.hp ? 'v-' + result.hp.normal.state : ''">
-            <div class="res-label">Normal</div>
-            <div class="res-val res-normal">{{ range(result.normal) }}</div>
-            <div class="res-avg">Ø {{ fmt(result.normal.avg) }}</div>
-            <div v-if="result.hp" class="res-verdict">{{ verdictText(result.hp.normal, result.normal) }}</div>
+        <div class="res-main">
+          <div class="res-top">
+            <span class="res-label">Schaden</span>
+            <span v-if="summary.factor" class="res-factor">{{ fmtFactor(summary.factor) }}</span>
           </div>
-          <div class="res-col crit" :class="result.hp ? 'v-' + result.hp.crit.state : ''">
-            <div class="res-label">Kritisch ×{{ String(result.crit.mult).replace('.', ',') }}</div>
-            <div class="res-val res-crit">{{ range(result.crit) }}</div>
-            <div class="res-avg">Ø {{ fmt(result.crit.avg) }}</div>
-            <div v-if="result.hp" class="res-verdict">{{ verdictText(result.hp.crit, result.crit) }}</div>
+          <div class="res-val res-normal"><template v-if="result.normal.min === result.normal.max"><anim-num :v="result.normal.min" /></template><template v-else><anim-num :v="result.normal.min" /><span class="dash"> – </span><anim-num :v="result.normal.max" /></template></div>
+          <div class="res-chips">
+            <span class="rchip">Ø <b><anim-num :v="result.normal.avg" /></b></span>
+            <span class="rchip crit">Krit ×{{ String(result.crit.mult).replace('.', ',') }} <b class="res-crit">{{ range(result.crit) }}</b></span>
+            <span v-if="result.dot" class="rchip">DoT <b>{{ fmt(result.dot.perRound) }}</b>×{{ result.dot.rounds }}</span>
           </div>
+          <div v-if="summary.state" class="res-verdict"><i class="vdot"></i>{{ summary.text }}</div>
         </div>
       </template>
-      <div v-if="result && result.dot" class="res-dot">
-        Über Zeit: <b>{{ fmt(result.dot.perRound) }}</b> je Runde × {{ result.dot.rounds }} = {{ fmt(result.dot.total) }}
-        <span class="muted">(krit. {{ fmt(result.dot.critPerRound) }})</span>
+      <div v-else-if="result && result.dot" class="res-main">
+        <div class="res-top"><span class="res-label">Schaden über Zeit</span></div>
+        <div class="res-val"><anim-num :v="result.dot.perRound" /><span class="dash"> je Runde</span></div>
+        <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit <b>{{ fmt(result.dot.critPerRound) }}</b>/R</span></div>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
-      <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ausblenden' : 'Rechenweg zeigen' }}</button>
+      <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ausblenden' : 'Rechenweg' }}</button>
       <ol v-if="result && state.showSteps" class="steps">
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
           <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>
         </li>
-        <li class="st-note">Durchschnittswurf, nach jedem Schritt abgerundet.</li>
+        <li class="st-note">Durchschnittswurf, nach jedem Schritt gerundet.</li>
       </ol>
     </footer>
   </section>
@@ -600,13 +656,15 @@ const App = {
         </div>
         <div class="browse-list">
           <div v-for="c in browseResults" :key="c.id" class="pick browse-row">
-            <span class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
+            <img v-if="cardImg(c)" class="card-thumb sm" :src="cardImg(c)" alt="">
+            <span v-else class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
             <span class="pick-main">
               <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small></span>
               <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span><span v-if="c.kind==='damage'">{{ c.pips }} Pips · </span>{{ cardSummary(c) }}</span>
             </span>
             <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
             <button v-if="c.custom" class="icon-btn small edit-btn" @click="editCustom(c)" aria-label="Bearbeiten" v-html="ic('edit', 16)"></button>
+            <button v-else class="icon-btn small img-btn" @click="chooseImageFor(c)" :aria-label="cardImg(c) ? 'Bild ersetzen' : 'Bild hinzufügen'" v-html="ic('image', 16)"></button>
           </div>
           <div v-if="!browseResults.length" class="empty">
             <p>Keine Karten in dieser Auswahl.</p>
@@ -672,7 +730,7 @@ const App = {
           <li>× (Resist − Pierce, Grenzkurve) bzw. × Boost</li>
           <li>Kritisch: × Krit-Multiplikator</li>
         </ol>
-        <p class="muted small">Nach jedem Schritt wird abgerundet (355,1 → 355).</p>
+        <p class="muted small">Nach jedem Schritt wird kaufmännisch gerundet (355,1 → 355 · 355,5 → 356).</p>
       </div>
       <div class="block">
         <div class="block-title">Grenzkurve</div>
@@ -707,7 +765,8 @@ const App = {
       <div class="pick-list">
         <button v-if="state.picker.mode==='enchant'" class="pick" @click="pickEnchant(null)"><span class="pick-name">Keine Verzauberung</span></button>
         <button v-for="c in pickerResults" :key="c.id" class="pick" @click="state.picker.mode==='card' ? pickCard(c) : state.picker.mode==='enchant' ? pickEnchant(c) : addModCard(c)">
-          <span class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
+          <img v-if="cardImg(c)" class="card-thumb sm" :src="cardImg(c)" alt="">
+          <span v-else class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
           <span class="pick-main">
             <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small></span>
             <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span>{{ cardSummary(c) }}</span>
@@ -733,8 +792,25 @@ const App = {
         </div>
         <p class="kind-hint">{{ KIND_HELP[state.form.kind] }}</p>
         <label class="field"><span>Name</span><input v-model="state.form.name" maxlength="50" class="form-name" :placeholder="state.form.kind==='damage' ? 'z. B. Feuerdrache' : 'z. B. Feuerklinge'"></label>
-        <label v-if="state.form.kind!=='enchant'" class="field"><span>Schule</span>
-          <select v-model="state.form.school"><option v-if="state.form.kind!=='damage'" value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select></label>
+        <div class="form-row2">
+          <label v-if="state.form.kind!=='enchant'" class="field"><span>Schule</span>
+            <select v-model="state.form.school"><option v-if="state.form.kind!=='damage'" value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select></label>
+          <div class="field pips-field"><span>Pips</span>
+            <div class="pips-stepper" :class="{ x: state.form.perPip }">
+              <button class="step" @click="state.form.pips=Math.max(0,(+state.form.pips||0)-1)" :disabled="state.form.perPip" aria-label="Pips minus">−</button>
+              <b class="form-pips">{{ state.form.perPip ? 'X' : state.form.pips }}</b>
+              <button class="step" @click="state.form.pips=Math.min(14,(+state.form.pips||0)+1)" :disabled="state.form.perPip" aria-label="Pips plus">+</button>
+            </div>
+          </div>
+        </div>
+        <label v-if="state.form.kind==='damage'" class="check xpip-toggle"><input type="checkbox" v-model="state.form.perPip"> X-Pip-Zauber (Schaden je Pip, z. B. Tempest)</label>
+        <div class="field img-field"><span>Kartenbild <i>(optional, z. B. Screenshot)</i></span>
+          <div class="img-row">
+            <img v-if="state.form.img" class="card-thumb lg" :src="state.form.img" alt="">
+            <label class="btn ghost small img-pick">{{ state.form.img ? 'Bild ersetzen' : 'Bild wählen' }}<input type="file" accept="image/*" hidden @change="pickFormImage" class="form-img"></label>
+            <button v-if="state.form.img" class="btn ghost small danger" @click="state.form.img=null">Entfernen</button>
+          </div>
+        </div>
 
         <template v-if="state.form.kind==='damage'">
           <div class="form-group">

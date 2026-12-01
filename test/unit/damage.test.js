@@ -32,7 +32,7 @@ describe('Grenzkurve (Final Bastion, PvE)', () => {
   });
 });
 
-describe('Rundungsregel: nach jedem Schritt abrunden', () => {
+describe('Rundungsregel: nach jedem Schritt kaufmännisch runden', () => {
   test('335 × 1,06 = 355 (nicht 355,1)', () => {
     const h = computeHit(335, { school: 'fire', mods: [{ kind: 'blade', pct: 6, school: 'any' }] });
     assert.equal(h.steps.at(-1).value, 355);
@@ -43,6 +43,12 @@ describe('Rundungsregel: nach jedem Schritt abrunden', () => {
       mods: [{ kind: 'blade', pct: 35, school: 'storm' }, { kind: 'trap', pct: 25, school: 'any' }],
       target: { resist: 30 } });
     for (const s of h.steps) assert.equal(s.value, Math.floor(s.value));
+  });
+  test('ab ,5 wird aufgerundet, darunter abgerundet', () => {
+    assert.equal(computeHit(1000, { school: 'fire', mods: [{ kind: 'trap', pct: 70 }, { kind: 'blade', pct: 35 }, { kind: 'blade', pct: 35 }] }).steps[1].value, 1350);
+    assert.equal(computeHit(1156, { school: 'fire', mods: [{ kind: 'blade', pct: 35 }] }).normal, 1561); // 1560,6 → 1561
+    assert.equal(computeHit(101, { school: 'fire', mods: [{ kind: 'blade', pct: 50 }] }).normal, 152); // 151,5 → 152
+    assert.equal(computeHit(337, { school: 'fire', mods: [{ kind: 'blade', pct: 6 }] }).normal, 357); // 357,22 → 357
   });
   test('Gleitkomma-Rest kostet keinen Punkt (100 × 1,15 = 115)', () => {
     const h = computeHit(100, { school: 'fire', mods: [{ kind: 'blade', pct: 15 }] });
@@ -92,7 +98,7 @@ describe('Auswertung', () => {
     assert.equal(evaluate({ school: 'fire', min: 400, max: 500 }, {}, { hp: 1100 }).hp.crit.state, 'no');
     assert.deepEqual(verdict([1, 2, 3, 4], 3), { state: 'maybe', chance: 0.5 });
   });
-  test('DoT getrennt, je Runde abgerundet, Verzauberung nur auf den Direktschaden', () => {
+  test('DoT getrennt, je Runde gerundet, Verzauberung nur auf den Direktschaden', () => {
     const r = evaluate({ school: 'fire', min: 100, max: 100, dot: { total: 301, rounds: 3 } }, { enchant: 100 });
     assert.equal(r.normal.avg, 200);
     assert.deepEqual([r.dot.total, r.dot.perRound], [301, 100]);
@@ -105,5 +111,19 @@ describe('Auswertung', () => {
   test('X-Pip-Zauber: Schaden je Pip', () => {
     const r = evaluate({ school: 'storm', min: 100, max: 100, perPip: true }, {}, { pips: 5 });
     assert.equal(r.normal.avg, 500);
+  });
+});
+
+describe('Gesamturteil (normal + kritisch in einer Anzeige)', async () => {
+  const { summarize } = await import('../../js/damage.js');
+  const r = (hp) => evaluate({ school: 'fire', min: 400, max: 500 }, { mods: [{ kind: 'blade', pct: 100 }] }, { hp });
+  test('Faktor = Ø-Ergebnis / Grundschaden', () => { assert.equal(summarize(r(0), 0).factor, 2); });
+  test('Stufen', () => {
+    assert.equal(summarize(r(700), 700).state, 'sure');
+    assert.match(summarize(r(900), 900).text, /^Reicht zu \d+ % · mit Krit sicher$/);
+    assert.deepEqual([summarize(r(1500), 1500).state, summarize(r(1500), 1500).text], ['crit', 'Nur mit Krit — dann sicher']);
+    assert.match(summarize(r(1900), 1900).text, /^Nur mit Krit — zu \d+ %$/);
+    assert.equal(summarize(r(5000), 5000).text, 'Reicht nicht — fehlen 4.000 (mit Krit 3.000)');
+    assert.equal(summarize(r(0), 0).state, null);
   });
 });

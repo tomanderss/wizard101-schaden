@@ -158,3 +158,41 @@ test('Eigener Schild: Vorzeichen automatisch negativ', async ({ page }) => {
   await page.locator('.save-form').click();
   await expect(page.locator('.browse-row .pick-sub')).toContainText('-50 %');
 });
+
+test('Eigene Karte: Pips (auch X) und Kartenbild, Bild erscheint im Rechner', async ({ page }) => {
+  await open(page, { cards: { cards: [] } });
+  await openSettings(page, 'cards');
+  await page.locator('.btn', { hasText: 'Eigene Karte anlegen' }).click();
+  await page.locator('.form-name').fill('Mein Drache');
+  await page.locator('.form-min').fill('600');
+  await expect(page.locator('.form-pips')).toHaveText('4');
+  await page.getByRole('button', { name: 'Pips plus' }).click();
+  await page.getByRole('button', { name: 'Pips plus' }).click();
+  await expect(page.locator('.form-pips')).toHaveText('6');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEklEQVR4nGP4z8DAwMDAxMAAAA0eAQXkWkRZAAAAAElFTkSuQmCC', 'base64');
+  await page.locator('.form-img').setInputFiles({ name: 'karte.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('.img-field .card-thumb')).toBeVisible();
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row .card-thumb')).toBeVisible();
+  await expect(page.locator('.browse-row .pick-sub')).toContainText('6 Pips');
+  await page.locator('.browse-row .icon-btn').first().click();
+  await expect(page.locator('.card-btn .card-thumb')).toBeVisible();
+  const saved = await page.evaluate(() => window.__w1s.Store.collectBackup().data.card_images);
+  expect(Object.values(saved)[0]).toMatch(/^data:image\/jpeg/);
+  await openSettings(page, 'cards');
+  await page.locator('.browse-row .edit-btn').click();
+  await page.locator('.xpip-toggle input').check();
+  await expect(page.locator('.form-pips')).toHaveText('X');
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row .pick-sub')).toContainText('X Pips');
+});
+
+test('Bild für eine Datenkarte nachträglich hinzufügen', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'cards');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEklEQVR4nGP4z8DAwMDAxMAAAA0eAQXkWkRZAAAAAElFTkSuQmCC', 'base64');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('.browse-row .img-btn').first().click();
+  await (await chooser).setFiles({ name: 'k.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('.browse-row').first().locator('.card-thumb')).toBeVisible();
+});

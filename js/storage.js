@@ -12,6 +12,7 @@ export const KEYS = {
   COMBAT: 'combat',            // aktuelle Auswahl im Kampf (Komfort)
   IMPORTED: 'imported_cards',  // {meta, cards} aus dem In-App-Import
   CUSTOM: 'custom_cards',      // eigene Karten/Modifikatoren
+  IMAGES: 'card_images',       // {kartenId: dataURL} — eigene Kartenbilder (verkleinert)
   SEEN_VERSION: 'seen_version',// gerätelokal: „Was ist neu“
 };
 
@@ -139,5 +140,27 @@ export function readFileAsJson(file) {
     r.onload = () => { try { resolve(JSON.parse(r.result)); } catch (e) { reject(new Error('keine gültige JSON-Datei')); } };
     r.onerror = () => reject(new Error('Datei nicht lesbar'));
     r.readAsText(file);
+  });
+}
+
+/**
+ * Kartenbild verkleinern (Hochformat, max. 360 px breit, JPEG) — Bilder bleiben
+ * so ~20–40 KB und passen zu Dutzenden in localStorage (und in die Sicherung).
+ */
+export function imageToDataUrl(file, maxW = 360, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxW / img.naturalWidth);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Bild nicht lesbar')); };
+    img.src = url;
   });
 }

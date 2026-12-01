@@ -4,8 +4,8 @@
   "description": "Wizard101-Schaden live im Kampf berechnen — Karte, Buffs, Gegner-HP. Inoffizielles Fan-Werkzeug.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0b1020",
-  "theme_color": "#0b1020",
+  "background_color": "#05060a",
+  "theme_color": "#05060a",
   "lang": "de",
   "categories": ["games", "utilities"],
   "icons": [

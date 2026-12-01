@@ -46,3 +46,13 @@ describe('Zusammenführen & eigene Karten', () => {
     assert.equal(makeCustom({ kind: 'enchant', flat: '125' }).flat, 125);
   });
 });
+
+describe('Pips bei eigenen Karten', () => {
+  test('Zahl wird übernommen und begrenzt, X-Pip setzt perPip', () => {
+    assert.equal(makeCustom({ kind: 'damage', name: 'A', min: 100, pips: '7' }).pips, 7);
+    assert.equal(makeCustom({ kind: 'damage', name: 'A', min: 100, pips: '99' }).pips, 14);
+    const x = makeCustom({ kind: 'damage', name: 'T', min: 100, perPip: true });
+    assert.deepEqual([x.pips, x.perPip], ['X', true]);
+    assert.equal(makeCustom({ kind: 'blade', name: 'K', pct: 35, pips: 0 }).pips, 0);
+  });
+});
