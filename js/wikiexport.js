@@ -178,15 +178,35 @@ export function EXPORT_SOURCE() {
       const blob = new Blob([JSON.stringify({ kind: 'w101-wiki-export', v: 1, source: O, mode, exportedAt: new Date().toISOString(), namespaces: spaceNames, api: api ? short(api) : null, errors: errs.slice(0, 50), pages })], { type: 'application/json' });
       const name = 'w101-wiki-export-' + new Date().toISOString().slice(0, 10) + '.json';
       const file = new File([blob], name, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        say('Fertig: ' + pages.length + ' Seiten. Hier tippen, um die Datei zu sichern.');
-        box.style.cursor = 'pointer';
-        box.onclick = () => navigator.share({ files: [file] }).catch(() => {});
-      } else {
-        const dl = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+      const url = URL.createObjectURL(blob);
+      const mb = (blob.size / 1048576).toFixed(1).replace('.', ',');
+      say('Fertig: ' + pages.length + ' Seiten (' + mb + ' MB). Datei sichern:');
+      const status = document.createElement('div');
+      status.style.cssText = 'margin-top:8px;font-size:13px;opacity:.85';
+      const mk = (label, fn) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.style.cssText = 'display:block;width:100%;margin-top:8px;padding:12px;border:0;border-radius:10px;background:#ff8a3d;color:#1a0d03;font:600 15px system-ui';
+        b.onclick = (ev) => { ev.stopPropagation(); fn(); };
+        box.appendChild(b);
+      };
+      mk('Teilen / In Dateien sichern', async () => {
+        try {
+          if (!(navigator.canShare && navigator.canShare({ files: [file] }))) throw new Error('Teilen von Dateien wird hier nicht unterstützt');
+          await navigator.share({ files: [file] });
+          status.textContent = 'Geteilt.';
+        } catch (e) { if (e && e.name === 'AbortError') return; status.textContent = 'Teilen ging nicht (' + (e && e.message) + ') — bitte „Herunterladen“ oder „Als Datei öffnen“ nehmen.'; }
+      });
+      mk('Herunterladen', () => {
+        const dl = Object.assign(document.createElement('a'), { href: url, download: name });
         document.body.appendChild(dl); dl.click(); dl.remove();
-        say('Fertig: ' + pages.length + ' Seiten heruntergeladen (' + name + ').');
-      }
+        status.textContent = 'Download gestartet — in Chrome unten bzw. im Menü unter „Downloads“, in Safari unter Dateien ▸ Downloads.';
+      });
+      mk('Als Datei öffnen (neuer Tab)', () => {
+        const w = window.open(url, '_blank');
+        status.textContent = w ? 'Im neuen Tab: Teilen ▸ „In Dateien sichern“.' : 'Neuer Tab wurde blockiert — bitte Pop-ups erlauben.';
+      });
+      box.appendChild(status);
     } catch (e) {
       say('Export fehlgeschlagen: ' + (e && e.message) + '\nWeg: ' + (mode || '–') + '\n' + errs.slice(-6).join('\n') + '\nBitte diesen Text abfotografieren und schicken.');
     }

@@ -28,8 +28,9 @@ async function fakeWiki(page, { scriptPath = '', namespaces = { 0: { id: 0, '*':
 
 async function runBookmarklet(page) {
   const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
-  const dl = page.waitForEvent('download');
   await page.evaluate((c) => { navigator.canShare = undefined; new Function(c)(); }, code);
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Herunterladen' }).click({ timeout: 60000 });
   const d = await dl;
   return JSON.parse(readFileSync(await d.path(), 'utf8'));
 }
@@ -112,4 +113,18 @@ test('ohne API und ohne Special:Export: action=raw je Seite', async ({ page }) =
   const data = await runBookmarklet(page);
   expect(data.pages).toHaveLength(95);
   expect(data.pages[0].content).toContain('Ice');
+});
+
+test('Teilen scheitert (z. B. Chrome auf dem iPhone): verständlicher Hinweis, andere Wege bleiben', async ({ page }) => {
+  await fakeWiki(page, { scriptPath: '' });
+  const code = decodeURIComponent(bookmarklet().slice('javascript:'.length));
+  await page.evaluate((c) => {
+    navigator.canShare = () => true;
+    navigator.share = () => Promise.reject(Object.assign(new Error('NotAllowed'), { name: 'NotAllowedError' }));
+    new Function(c)();
+  }, code);
+  await page.getByRole('button', { name: 'Teilen / In Dateien sichern' }).click();
+  await expect(page.getByText(/Teilen ging nicht/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Herunterladen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Als Datei öffnen (neuer Tab)' })).toBeVisible();
 });
