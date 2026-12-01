@@ -37,21 +37,32 @@ describe('Einstellungen', () => {
 });
 
 describe('Sicherung', () => {
-  test('Runde: sammeln → leeren → einspielen', () => {
+  test('enthält JEDEN w1s_-Schlüssel und stellt ihn wieder her', () => {
     const p = newProfile('Ana', 'storm', 'p1');
     p.stats.storm.damage = 150;
     save(KEYS.PROFILES, [p]); save(KEYS.ACTIVE, 'p1'); save(KEYS.CUSTOM, [{ id: 'custom:a' }]);
+    save(KEYS.COMBAT, { baseMin: '777' }); save('irgendwas_neues', { x: 1 });
+    s.setItem('fremd_key', 'nicht unseres');
     const b = collectBackup();
     assert.equal(b.kind, BACKUP_KIND);
-    useStore(memStore());
+    assert.deepEqual(Object.keys(b.data).sort(), ['active_profile', 'combat', 'custom_cards', 'irgendwas_neues', 'profiles']);
+    const fresh = memStore(); useStore(fresh);
+    save(KEYS.CUSTOM, [{ id: 'alt' }, { id: 'alt2' }]); save('veraltet', 1);
     applyBackup(JSON.parse(JSON.stringify(b)));
     const [q] = loadProfiles();
     assert.equal(q.stats.storm.damage, 150);
     assert.equal(load(KEYS.ACTIVE), 'p1');
     assert.equal(load(KEYS.CUSTOM).length, 1);
+    assert.equal(load(KEYS.COMBAT).baseMin, '777');
+    assert.deepEqual(load('irgendwas_neues'), { x: 1 });
+    assert.equal(load('veraltet'), null, 'Einspielen ersetzt den kompletten Stand');
+  });
+  test('altes Format v1 wird noch verstanden', () => {
+    applyBackup({ kind: BACKUP_KIND, v: 1, profiles: [newProfile('Alt', 'ice', 'a1')], active: 'a1', custom: [] });
+    assert.equal(loadProfiles()[0].name, 'Alt');
   });
   test('fremde Dateien werden abgelehnt', () => {
     assert.throws(() => applyBackup({ kind: 'anders' }));
-    assert.throws(() => applyBackup({ kind: BACKUP_KIND, profiles: [] }));
+    assert.throws(() => applyBackup({ kind: BACKUP_KIND, v: 2, data: { profiles: [] } }));
   });
 });

@@ -1,72 +1,110 @@
 import { test, expect } from '@playwright/test';
-import { open, pickCard, addMod } from './helpers.js';
+import { open, pickCard, quick, addModCard, openSettings } from './helpers.js';
 
-test('Karte wählen zeigt sofort normal und kritisch', async ({ page }) => {
+test('Schnellrechner: Grundschaden + Multiplikatoren in 5-%-Schritten, live', async ({ page }) => {
   await open(page);
   await expect(page.locator('.res-empty')).toBeVisible();
-  await pickCard(page, 'feuerdr');
-  await expect(page.locator('.cb-name')).toHaveText('Feuerdrache');
-  await expect(page.locator('.res-normal')).toHaveText('240 – 280');
-  await expect(page.locator('.res-crit')).toHaveText('480 – 560');
-  await expect(page.locator('.res-dot')).toContainText('100');
+  await page.locator('.base-input').fill('1000');
+  await expect(page.locator('.res-normal')).toHaveText('1.000');
+  await expect(page.locator('.res-crit')).toHaveText('2.000');
+  await quick(page, 'blade', 35);
+  await quick(page, 'trap', 40);
+  await quick(page, 'trap', 40);
+  // 1000 ×1,35 = 1350 ×1,4 = 1890 ×1,4 = 2646
+  await expect(page.locator('.res-normal')).toHaveText('2.646');
+  await expect(page.locator('.mod')).toHaveCount(3);
+  await page.locator('.mod').first().click();
+  await expect(page.locator('.res-normal')).toHaveText('1.960');
 });
 
-test('englische Suche findet deutsche Karte', async ({ page }) => {
+test('Schild und Schwäche ziehen ab', async ({ page }) => {
   await open(page);
-  await pickCard(page, 'dragon');
-  await expect(page.locator('.cb-name')).toHaveText('Feuerdrache');
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'shield', 50);
+  await expect(page.locator('.qv').first()).toHaveText('−5');
+  await expect(page.locator('.res-normal')).toHaveText('500');
+  await quick(page, 'weakness', 25);
+  await expect(page.locator('.res-normal')).toHaveText('375');
+});
+
+test('Boss-Boost und Resist mit 5-%-Stepper', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.seg.mini button', { hasText: 'Boost' }).click();
+  for (let i = 0; i < 4; i++) await page.locator('.stepper .step').last().click();
+  await expect(page.locator('.resist-input')).toHaveValue('20');
+  await expect(page.locator('.res-normal')).toHaveText('1.200');
+  await page.locator('.seg.mini button', { hasText: 'Resist' }).click();
+  await expect(page.locator('.res-normal')).toHaveText('800');
+});
+
+test('Spanne im Schnellmodus und Ampel gegen HP', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('400');
+  await page.locator('.base-max').fill('500');
+  await page.locator('.hp-input').fill('450');
+  await expect(page.locator('.res-normal')).toHaveText('400 – 500');
+  await expect(page.locator('.res-col').first()).toHaveClass(/v-maybe/);
+  await expect(page.locator('.res-col.crit .res-verdict')).toHaveText('Reicht sicher');
 });
 
 test('Rundungsregel live: 335 × 1,06 = 355', async ({ page }) => {
   await open(page);
   await pickCard(page, 'storm shark');
-  await addMod(page, 'self', 'stormblade');
+  await addModCard(page, 'blade', 'stormblade');
   await expect(page.locator('.res-normal')).toHaveText('355');
   await page.locator('.steps-toggle').click();
   await expect(page.locator('.steps li').nth(1)).toContainText('355');
 });
 
-test('Profilwerte, Buffs, Resist und Ampel gegen Gegner-HP', async ({ page }) => {
+test('Karte: deutsch/englisch suchen, Schule wird festgelegt', async ({ page }) => {
   await open(page);
-  await page.locator('.profile-chip').click();
-  await page.locator('.school-tabs .s-fire').click();
-  await page.locator('.dmg-input').fill('100');
-  await page.locator('.dmg-input').blur();
-  await page.locator('.topbar .icon-btn').first().click();
+  await pickCard(page, 'dragon');
+  await expect(page.locator('.cb-name')).toHaveText('Feuerdrache');
+  await expect(page.locator('.res-normal')).toHaveText('240 – 280');
+  await expect(page.locator('.res-crit')).toHaveText('480 – 560');
+  await expect(page.locator('.res-dot')).toContainText('100');
+  await expect(page.locator('.school-row .s-ice')).toBeDisabled();
+});
+
+test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'profile');
+  await page.locator('.dmg-fire').fill('100');
+  await page.locator('.dmg-fire').blur();
+  await page.locator('.back-btn').click();
   await pickCard(page, 'feuerdrache');
   await page.locator('.enchant-row .chip', { hasText: 'Strong' }).click();
-  // (240+100)×2 = 680 … (280+100)×2 = 760
   await expect(page.locator('.res-normal')).toHaveText('680 – 760');
-  await addMod(page, 'self', 'feuerklinge');
-  await addMod(page, 'target', 'feint');
+  await addModCard(page, 'blade', 'feuerklinge');
+  await addModCard(page, 'trap', 'feint');
   await page.locator('.resist-input').fill('20');
-  // 680 ×1,35=918 ×1,7=1560 ×0,8=1248
   await expect(page.locator('.res-normal')).toHaveText(/^1\.248 – /);
   await page.locator('.hp-input').fill('2000');
   await expect(page.locator('.res-col').first()).toHaveClass(/v-no/);
   await expect(page.locator('.res-col.crit')).toHaveClass(/v-sure/);
-  await expect(page.locator('.res-col.crit .res-verdict')).toHaveText('Reicht sicher');
+});
+
+test('Profil wechseln auf dem Startbildschirm', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'profile');
+  await page.locator('.add-profile').click();
+  await page.locator('.name-input').fill('Zweitmagier');
+  await page.locator('.dmg-fire').fill('50');
+  await page.locator('.dmg-fire').blur();
+  await page.locator('.back-btn').click();
+  await page.locator('.base-input').fill('1000');
+  await expect(page.locator('.res-normal')).toHaveText('1.500');
+  await page.locator('.prof-chip').first().click();
+  await expect(page.locator('.res-normal')).toHaveText('1.000');
 });
 
 test('Buff der falschen Schule wirkt nicht und ist markiert', async ({ page }) => {
   await open(page);
   await pickCard(page, 'feuerdrache');
-  await page.locator('.mod.add').first().click();
-  await page.locator('.custom-mod .check input').check();
-  await page.locator('.picker-search input').fill('stormblade');
-  await page.locator('.pick').first().click();
+  await addModCard(page, 'blade', 'stormblade');
   await expect(page.locator('.mod.off')).toHaveCount(1);
   await expect(page.locator('.res-normal')).toHaveText('240 – 280');
-});
-
-test('eigener Prozentwert ohne Kartendaten', async ({ page }) => {
-  await open(page);
-  await pickCard(page, 'storm shark');
-  await page.locator('.mod.add').nth(2).click();
-  await page.locator('.custom-mod .chip', { hasText: 'Schild' }).click();
-  await page.locator('.pct-input').fill('-50');
-  await page.locator('.custom-mod .btn').click();
-  await expect(page.locator('.res-normal')).toHaveText('167');
 });
 
 test('X-Pip-Zauber: Pip-Regler', async ({ page }) => {
@@ -79,29 +117,34 @@ test('X-Pip-Zauber: Pip-Regler', async ({ page }) => {
 
 test('Auswahl übersteht einen Neustart', async ({ page }) => {
   await open(page);
-  await pickCard(page, 'storm shark');
-  await addMod(page, 'self', 'stormblade');
+  await page.locator('.base-input').fill('335');
+  await quick(page, 'blade', 5);
   await page.waitForTimeout(400);
   await page.reload();
-  await expect(page.locator('.res-normal')).toHaveText('355');
-});
-
-test('Ergebnis bleibt auf kleinem Bildschirm sichtbar, keine Seitenverschiebung', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  await open(page);
-  await pickCard(page, 'feuerdrache');
-  const box = await page.locator('.result').boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(568 + 1);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expect(page.locator('.res-normal')).toHaveText('351');
 });
 
 test('Schulfilter in der Kartenauswahl', async ({ page }) => {
   await open(page);
+  await page.locator('.seg button', { hasText: 'Karte' }).click();
   await page.locator('.card-btn').click();
   await expect(page.locator('.pick')).toHaveCount(3);
   await page.locator('.school-filter .s-storm').click();
   await expect(page.locator('.pick')).toHaveCount(2);
-  await page.locator('.school-filter .s-storm').click();
-  await expect(page.locator('.pick')).toHaveCount(3);
 });
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`kein seitlicher Überlauf, Ergebnis sichtbar (${w}×${h})`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await open(page);
+    await page.locator('.base-input').fill('1000');
+    const box = await page.locator('.result').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(h + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.locator('.settings-btn').click();
+    for (const t of ['profile', 'cards', 'data', 'formula']) {
+      await page.locator(`.tab-${t}`).click();
+      expect(await page.evaluate(() => Math.max(...[...document.querySelectorAll('.screen')].map((e) => e.scrollWidth - e.clientWidth)))).toBeLessThanOrEqual(0);
+    }
+  });
+}

@@ -75,28 +75,47 @@ export function loadSettings() {
 }
 
 // ── Sicherung (Export/Import als Datei) ─────────────────────────────────────
+// Die Sicherung enthält ALLES, was die App speichert: jeden Schlüssel mit dem
+// Präfix w1s_ (Profile, Einstellungen, eigene Karten, importierte Kartendaten,
+// aktuelle Kampf-Auswahl, Diagnoseprotokoll …). Generisch statt einer Liste,
+// damit ein neues Datenfeld nie vergessen werden kann.
 export const BACKUP_KIND = 'w101-schaden-backup';
 
-export function collectBackup() {
-  return {
-    kind: BACKUP_KIND, v: 1, exportedAt: new Date().toISOString(),
-    profiles: load(KEYS.PROFILES, []), active: load(KEYS.ACTIVE, null),
-    settings: load(KEYS.SETTINGS, {}), custom: load(KEYS.CUSTOM, []),
-    imported: load(KEYS.IMPORTED, null),
-  };
+function allKeys() {
+  const st = store(); const out = [];
+  if (typeof st.length === 'number' && typeof st.key === 'function') {
+    for (let i = 0; i < st.length; i++) { const k = st.key(i); if (k && k.startsWith(PREFIX)) out.push(k); }
+  } else if (st.m instanceof Map) { for (const k of st.m.keys()) if (k.startsWith(PREFIX)) out.push(k); }
+  return out.sort();
 }
 
-/** Sicherung prüfen und einspielen. Wirft bei fremden Dateien. */
-export function applyBackup(data) {
-  if (!data || data.kind !== BACKUP_KIND) throw new Error('keine Sicherung dieser App');
-  const profiles = (data.profiles || []).map(sanitizeProfile).filter(Boolean);
+export function collectBackup() {
+  const data = {};
+  for (const k of allKeys()) {
+    const raw = store().getItem(k);
+    try { data[k.slice(PREFIX.length)] = JSON.parse(raw); } catch { data[k.slice(PREFIX.length)] = raw; }
+  }
+  return { kind: BACKUP_KIND, v: 2, exportedAt: new Date().toISOString(), data };
+}
+
+/** Sicherung prüfen und einspielen (ersetzt den kompletten Stand). Wirft bei
+ *  fremden Dateien. Versteht auch das alte Format v1 (einzelne Felder). */
+export function applyBackup(backup) {
+  if (!backup || backup.kind !== BACKUP_KIND) throw new Error('keine Sicherung dieser App');
+  let data = backup.data;
+  if (backup.v === 1 || !data) {
+    data = { [KEYS.PROFILES]: backup.profiles, [KEYS.ACTIVE]: backup.active, [KEYS.SETTINGS]: backup.settings, [KEYS.CUSTOM]: backup.custom, [KEYS.IMPORTED]: backup.imported };
+  }
+  const profiles = (data[KEYS.PROFILES] || []).map(sanitizeProfile).filter(Boolean);
   if (!profiles.length) throw new Error('Sicherung enthält kein Profil');
+  for (const k of allKeys()) store().removeItem(k);
+  for (const [k, v] of Object.entries(data)) {
+    if (v === undefined || v === null || !/^[a-z0-9_]+$/i.test(k)) continue;
+    save(k, v);
+  }
   save(KEYS.PROFILES, profiles);
-  save(KEYS.ACTIVE, profiles.some((p) => p.id === data.active) ? data.active : profiles[0].id);
-  if (data.settings && typeof data.settings === 'object') save(KEYS.SETTINGS, data.settings);
-  if (Array.isArray(data.custom)) save(KEYS.CUSTOM, data.custom);
-  if (data.imported && Array.isArray(data.imported.cards)) save(KEYS.IMPORTED, data.imported);
-  return { profiles: profiles.length };
+  save(KEYS.ACTIVE, profiles.some((p) => p.id === data[KEYS.ACTIVE]) ? data[KEYS.ACTIVE] : profiles[0].id);
+  return { profiles: profiles.length, keys: Object.keys(data).length };
 }
 
 /** Datei teilen (iOS „In Dateien sichern“) oder herunterladen. */
