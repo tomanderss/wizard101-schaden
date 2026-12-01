@@ -181,6 +181,7 @@ input, select { font-size: 16px; /* sonst zoomt iOS */ }
 .seg.kinds button.on:not(.qk-shield):not(.qk-weakness) { color: var(--ok); }
 .seg.mini button { min-height: 30px; font-size: .8rem; }
 .base-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin-top: 4px; }
+.base-row.single { grid-template-columns: 1fr; }
 .base-input { font-weight: 800; font-size: 1.15rem !important; }
 .card-btn { margin-top: 8px; }
 .quick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
@@ -221,3 +222,20 @@ input, select { font-size: 16px; /* sonst zoomt iOS */ }
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--soft-shadow); color: var(--accent); }
 .update-banner .ub-text { flex: 1; color: var(--text); font-weight: 700; font-size: .9rem; }
 .update-banner .btn.small { min-height: 36px; }
+
+/* Kurze Erklärungen, aufgeräumte Formulare */
+.kind-hint { margin: 6px 0 0; font-size: .8rem; color: var(--muted); line-height: 1.35; }
+.row-actions .kind-hint { margin: 0; flex: 1; align-self: center; }
+.row-btn { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 10px; padding: 0 10px 0 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--hairline); font-size: .9rem; color: var(--muted); }
+.row-btn b { margin-left: auto; color: var(--text); }
+.row-btn .chev { color: var(--muted); }
+.form-body { overflow-y: auto; min-height: 0; flex: 1; }
+.form-group { margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--hairline); }
+.form-group .field input { background: var(--panel); }
+.form .two.one { grid-template-columns: 1fr; }
+.pct-wrap { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 6px; }
+.pct-sign { font-size: 1.3rem; text-align: center; color: var(--ok); }
+.pct-sign.neg { color: var(--no); }
+.pct-wrap input { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--panel-2); outline: none; }
+.btn.danger { color: var(--no); }
+.kind-chips { margin-top: 0; }

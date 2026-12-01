@@ -21,13 +21,25 @@ import { checkRegistration, watchRegistration } from './updates.js';
 const { KEYS } = Store;
 /** Schnell-Multiplikatoren: Art, Vorzeichen, Seite. */
 const QUICK_KINDS = [
-  { kind: 'blade', label: 'Klinge', sign: 1 },
-  { kind: 'trap', label: 'Falle', sign: 1 },
-  { kind: 'global', label: 'Global', sign: 1 },
-  { kind: 'aura', label: 'Aura', sign: 1 },
-  { kind: 'shield', label: 'Schild', sign: -1 },
-  { kind: 'weakness', label: 'Schwäche', sign: -1 },
+  { kind: 'blade', label: 'Klinge', sign: 1, hint: 'Liegt auf dir und verstärkt deinen nächsten Angriff.' },
+  { kind: 'trap', label: 'Falle', sign: 1, hint: 'Liegt auf dem Gegner, er nimmt mehr Schaden.' },
+  { kind: 'global', label: 'Global', sign: 1, hint: 'Gilt für das ganze Feld (Schul-Global, z. B. +25 %).' },
+  { kind: 'aura', label: 'Aura', sign: 1, hint: 'Liegt mehrere Runden auf dir.' },
+  { kind: 'shield', label: 'Schild', sign: -1, hint: 'Liegt auf dem Gegner, er nimmt weniger Schaden.' },
+  { kind: 'weakness', label: 'Schwäche', sign: -1, hint: 'Liegt auf dir, dein nächster Angriff wird schwächer.' },
 ];
+/** Kurze Erklärung je Kartenart (Formular „Eigene Karte“). */
+const KIND_HELP = {
+  damage: 'Ein Angriff. Trage den Grundschaden ein, der auf der Karte steht (ohne deine Boni).',
+  blade: 'Buff auf dir: +% auf deinen nächsten Angriff.',
+  trap: 'Liegt auf dem Gegner: er nimmt +% mehr Schaden.',
+  shield: 'Liegt auf dem Gegner: er nimmt −% weniger Schaden.',
+  weakness: 'Debuff auf dir: −% auf deinen nächsten Angriff.',
+  global: 'Gilt für alle im Kampf: +% auf Zauber einer Schule.',
+  aura: 'Liegt mehrere Runden auf dir: +% auf deine Angriffe.',
+  enchant: 'Wird auf eine Karte gelegt: fester Bonus (z. B. +100 Schaden).',
+};
+const NEGATIVE_KINDS = ['shield', 'weakness'];
 const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 100
 const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield'];
 const STEP_LABEL = {
@@ -43,7 +55,7 @@ const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('de-DE'));
 function defaultCombat() {
   return {
     mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
-    baseMin: '', baseMax: '', cardId: null, school: null, pips: 7, enchant: null,
+    baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
     mods: [], quickKind: 'blade',
     hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
   };
@@ -57,6 +69,7 @@ function loadCombat() {
   }
   delete c.resist;
   if (c.cardId && !c.mode) c.mode = 'card';
+  if (c.baseMax && c.useRange === undefined) c.useRange = true;
   return c;
 }
 
@@ -106,7 +119,7 @@ const resistValue = computed(() => {
 const attack = computed(() => {
   if (state.combat.mode === 'card') return card.value;
   const min = Math.max(0, Math.round(Number(state.combat.baseMin) || 0));
-  const maxIn = Math.round(Number(state.combat.baseMax) || 0);
+  const maxIn = state.combat.useRange ? Math.round(Number(state.combat.baseMax) || 0) : 0;
   if (!min) return null;
   return { id: 'quick', kind: 'damage', school: school.value, min, max: Math.max(min, maxIn || min) };
 });
@@ -153,6 +166,7 @@ function toast(msg) { state.toast = msg; state.toastKey++; const k = state.toast
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 function setMode(m) { state.combat.mode = m; }
+function toggleRange() { state.combat.useRange = !state.combat.useRange; if (!state.combat.useRange) state.combat.baseMax = ''; }
 function selectProfile(id) { state.activeId = id; state.combat.school = null; }
 function addQuick(pct) {
   const q = QUICK_KINDS.find((k) => k.kind === state.combat.quickKind) || QUICK_KINDS[0];
@@ -188,17 +202,49 @@ function useCard(c) {
 }
 
 // ── Eigene Karten ─────────────────────────────────────────────────────────────
-function openForm(kind = 'damage') { state.form = { kind, name: '', school: kind === 'damage' ? school.value : 'any', min: '', max: '', dotTotal: '', dotRounds: 3, pct: '', flat: '' }; closePicker(); }
+function openForm(kind = 'damage') {
+  state.form = { id: null, kind, name: '', school: kind === 'damage' ? school.value : 'any', dmgMode: 'fixed', min: '', max: '', dot: false, dotTotal: '', dotRounds: 3, pct: '', flat: '' };
+  closePicker();
+}
+function editCustom(c) {
+  state.form = {
+    id: c.id, kind: c.kind, name: c.name || c.en || '', school: c.school || 'any',
+    dmgMode: c.max > c.min ? 'range' : 'fixed', min: c.min || '', max: c.max > c.min ? c.max : '',
+    dot: !!c.dot, dotTotal: c.dot ? c.dot.total : '', dotRounds: c.dot ? c.dot.rounds : 3,
+    pct: c.pct != null ? Math.abs(c.pct) : '', flat: c.flat || '',
+  };
+}
 function saveForm() {
   const f = state.form;
+  const num = (v) => Number(String(v).replace(',', '.'));
   if (!String(f.name).trim()) { toast('Bitte einen Namen eingeben'); return; }
-  if (f.kind === 'damage' && !(Number(f.min) > 0) && !(Number(f.dotTotal) > 0)) { toast('Bitte Schaden eingeben'); return; }
-  if (!['damage', 'enchant'].includes(f.kind) && !Number(String(f.pct).replace(',', '.'))) { toast('Bitte einen Prozentwert eingeben'); return; }
-  const c = makeCustom({ ...f, pct: String(f.pct).replace(',', '.') });
-  state.custom.push(c);
-  log('app', 'Eigene Karte angelegt', { kind: c.kind });
+  if (f.kind === 'damage') {
+    if (!(num(f.min) > 0) && !(f.dot && num(f.dotTotal) > 0)) { toast('Bitte den Schaden eingeben'); return; }
+    if (f.dmgMode === 'range' && num(f.max) < num(f.min)) { toast('„bis“ muss größer als „von“ sein'); return; }
+  }
+  if (!['damage', 'enchant'].includes(f.kind) && !(Math.abs(num(f.pct)) > 0)) { toast('Bitte einen Prozentwert eingeben'); return; }
+  if (f.kind === 'enchant' && !(num(f.flat) > 0)) { toast('Bitte den Bonus eingeben'); return; }
+  const sign = NEGATIVE_KINDS.includes(f.kind) ? -1 : 1;
+  const c = makeCustom({
+    id: f.id || undefined, kind: f.kind, name: f.name, school: f.school,
+    min: f.min, max: f.dmgMode === 'range' ? f.max : f.min,
+    dotTotal: f.kind === 'damage' && f.dot ? f.dotTotal : '', dotRounds: f.dotRounds,
+    pct: sign * Math.abs(num(f.pct) || 0), flat: f.flat,
+  });
+  const i = state.custom.findIndex((x) => x.id === c.id);
+  if (i >= 0) state.custom.splice(i, 1, c); else state.custom.push(c);
+  log('app', i >= 0 ? 'Eigene Karte geändert' : 'Eigene Karte angelegt', { kind: c.kind });
   state.form = null;
   toast(`„${c.name}" gespeichert`);
+}
+function deleteFormCard() {
+  const id = state.form && state.form.id;
+  if (!id) return;
+  if (!confirm('Eigene Karte löschen?')) return;
+  state.custom = state.custom.filter((c) => c.id !== id);
+  if (state.combat.cardId === id) state.combat.cardId = null;
+  if (state.combat.enchant === id) state.combat.enchant = null;
+  state.form = null;
 }
 function deleteCustom(id) {
   if (!confirm('Eigene Karte löschen?')) return;
@@ -339,11 +385,11 @@ const App = {
   setup() {
     return {
       state, profile, card, attack, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
-      SCHOOLS, KINDS, QUICK_KINDS, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
+      SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
-      openForm, saveForm, deleteCustom, addProfile, deleteProfile, copyStatsToAll, numInput,
+      openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
@@ -377,10 +423,16 @@ const App = {
           <button :class="{ on: state.combat.mode==='quick' }" @click="setMode('quick')">Grundschaden</button>
           <button :class="{ on: state.combat.mode==='card' }" @click="setMode('card')">Karte</button>
         </div>
-        <div v-if="state.combat.mode==='quick'" class="base-row">
-          <label class="field"><span>Schaden</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="z. B. 600" class="base-input"></label>
-          <label class="field"><span>bis (optional)</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="–" class="base-max"></label>
-        </div>
+        <template v-if="state.combat.mode==='quick'">
+          <div class="base-row" :class="{ single: !state.combat.useRange }">
+            <label class="field"><span>{{ state.combat.useRange ? 'Schaden von' : 'Grundschaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="z. B. 600" class="base-input"></label>
+            <label v-if="state.combat.useRange" class="field"><span>bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="z. B. 700" class="base-max"></label>
+          </div>
+          <div class="row-actions">
+            <span class="kind-hint">Zahl von der Karte, ohne deine Boni.</span>
+            <button class="link-btn range-toggle" @click="toggleRange">{{ state.combat.useRange ? 'Fester Wert' : 'Spanne (von–bis)' }}</button>
+          </div>
+        </template>
         <template v-else>
           <button class="card-btn" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
             <template v-if="card">
@@ -400,12 +452,9 @@ const App = {
             <button class="step" @click="state.combat.pips++">+</button>
           </div>
         </template>
-        <div class="chip-row enchant-row">
-          <span class="row-label">Verzauberung</span>
-          <button class="chip" :class="{ on: !enchant }" @click="state.combat.enchant=null">keine</button>
-          <button v-for="e in enchantList.slice(0,6)" :key="e.id" class="chip" :class="{ on: enchant && enchant.id===e.id }" @click="state.combat.enchant=e.id">{{ displayName(e) }} +{{ e.flat }}</button>
-          <button class="chip ghost" @click="openPicker('enchant')" aria-label="Weitere Verzauberungen" v-html="ic('plus', 16)"></button>
-        </div>
+        <button class="row-btn enchant-btn" @click="openPicker('enchant')">
+          <span>Verzauberung</span><b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b><span class="chev" v-html="ic('chevron', 16)"></span>
+        </button>
       </div>
 
       <!-- Schnell-Multiplikatoren -->
@@ -417,11 +466,12 @@ const App = {
             <span class="mod-name">{{ modLabel(m) }}</span>
             <span class="mod-x" v-html="ic('x', 14)"></span>
           </button>
-          <span v-if="!state.combat.mods.length" class="muted small">Noch keine — Art wählen und Prozent antippen.</span>
+          <span v-if="!state.combat.mods.length" class="muted small">Noch keine. Art wählen, dann Prozent antippen. Antippen eines Eintrags entfernt ihn.</span>
         </div>
         <div class="seg kinds">
           <button v-for="q in QUICK_KINDS" :key="q.kind" :class="['qk-' + q.kind, { on: state.combat.quickKind===q.kind }]" @click="state.combat.quickKind=q.kind">{{ q.label }}</button>
         </div>
+        <p class="kind-hint">{{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).hint }}</p>
         <div class="quick-grid" :class="'neg-' + (QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0)">
           <button v-for="v in QUICK_STEPS" :key="v" class="qv" @click="addQuick(v)">{{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0 ? '−' : '+' }}{{ v }}</button>
         </div>
@@ -435,7 +485,7 @@ const App = {
       <div class="block">
         <div class="block-title">Gegner</div>
         <div class="enemy-grid">
-          <label class="field"><span>Leben</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="z. B. 12500" class="hp-input"></label>
+          <label class="field"><span>Leben des Gegners</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="z. B. 12500" class="hp-input"></label>
           <div class="field">
             <span>{{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }} gegen {{ schoolName(school) }}</span>
             <div class="seg mini">
@@ -556,7 +606,7 @@ const App = {
               <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span><span v-if="c.kind==='damage'">{{ c.pips }} Pips · </span>{{ cardSummary(c) }}</span>
             </span>
             <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
-            <button v-if="c.custom" class="icon-btn small" @click="deleteCustom(c.id)" aria-label="Löschen" v-html="ic('trash', 16)"></button>
+            <button v-if="c.custom" class="icon-btn small edit-btn" @click="editCustom(c)" aria-label="Bearbeiten" v-html="ic('edit', 16)"></button>
           </div>
           <div v-if="!browseResults.length" class="empty">
             <p>Keine Karten in dieser Auswahl.</p>
@@ -673,25 +723,49 @@ const App = {
     </div>
   </div>
 
-  <!-- Eigene Karte -->
+  <!-- Eigene Karte (anlegen / bearbeiten) -->
   <div v-if="state.form" class="sheet-bg" @click.self="state.form=null">
     <div class="sheet form">
-      <div class="sheet-head"><b>Eigene Karte anlegen</b><button class="icon-btn small" @click="state.form=null" v-html="ic('x')" aria-label="Schließen"></button></div>
-      <div class="field"><span>Art</span>
-        <div class="chip-row wrap">
-          <button v-for="k in BROWSE_KINDS" :key="k" class="chip" :class="{ on: state.form.kind===k }" @click="state.form.kind=k">{{ KINDS[k] }}</button>
+      <div class="sheet-head"><b>{{ state.form.id ? 'Karte bearbeiten' : 'Eigene Karte' }}</b><button class="icon-btn small" @click="state.form=null" v-html="ic('x')" aria-label="Schließen"></button></div>
+      <div class="form-body">
+        <div class="chip-row wrap kind-chips">
+          <button v-for="k in BROWSE_KINDS" :key="k" class="chip" :class="['fk-' + k, { on: state.form.kind===k }]" @click="state.form.kind=k">{{ KINDS[k] }}</button>
         </div>
+        <p class="kind-hint">{{ KIND_HELP[state.form.kind] }}</p>
+        <label class="field"><span>Name</span><input v-model="state.form.name" maxlength="50" class="form-name" :placeholder="state.form.kind==='damage' ? 'z. B. Feuerdrache' : 'z. B. Feuerklinge'"></label>
+        <label v-if="state.form.kind!=='enchant'" class="field"><span>Schule</span>
+          <select v-model="state.form.school"><option v-if="state.form.kind!=='damage'" value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select></label>
+
+        <template v-if="state.form.kind==='damage'">
+          <div class="form-group">
+            <div class="seg mini dmg-mode">
+              <button :class="{ on: state.form.dmgMode==='fixed' }" @click="state.form.dmgMode='fixed'">Fester Schaden</button>
+              <button :class="{ on: state.form.dmgMode==='range' }" @click="state.form.dmgMode='range'">Spanne</button>
+            </div>
+            <div class="two" :class="{ one: state.form.dmgMode==='fixed' }">
+              <label class="field"><span>{{ state.form.dmgMode==='range' ? 'von' : 'Schaden' }}</span><input inputmode="numeric" v-model="state.form.min" class="form-min" placeholder="z. B. 405"></label>
+              <label v-if="state.form.dmgMode==='range'" class="field"><span>bis</span><input inputmode="numeric" v-model="state.form.max" class="form-max" placeholder="z. B. 465"></label>
+            </div>
+            <p class="kind-hint">Steht auf der Karte „405–465“, nimm „Spanne“. Steht dort eine Zahl, „Fester Schaden“.</p>
+          </div>
+          <div class="form-group">
+            <label class="check dot-toggle"><input type="checkbox" v-model="state.form.dot"> Macht zusätzlich Schaden über mehrere Runden</label>
+            <template v-if="state.form.dot">
+              <div class="two">
+                <label class="field"><span>Gesamt über Zeit</span><input inputmode="numeric" v-model="state.form.dotTotal" class="form-dot" placeholder="z. B. 300"></label>
+                <label class="field"><span>verteilt auf Runden</span><input inputmode="numeric" v-model="state.form.dotRounds" placeholder="3"></label>
+              </div>
+              <p class="kind-hint">Beispiel Feuerdrache: sofort 240–280, danach 300 verteilt auf 3 Runden. Nur für solche Karten — normale Angriffe brauchen das nicht.</p>
+            </template>
+          </div>
+        </template>
+        <label v-else-if="state.form.kind==='enchant'" class="field"><span>Bonus (fester Schaden)</span><input inputmode="numeric" v-model="state.form.flat" class="form-flat" placeholder="z. B. 100"></label>
+        <label v-else class="field"><span>Stärke in % <i v-if="NEGATIVE_KINDS.includes(state.form.kind)">(wird abgezogen)</i></span>
+          <div class="pct-wrap"><b class="pct-sign" :class="{ neg: NEGATIVE_KINDS.includes(state.form.kind) }">{{ NEGATIVE_KINDS.includes(state.form.kind) ? '−' : '+' }}</b><input inputmode="decimal" v-model="state.form.pct" class="form-pct" placeholder="z. B. 35"><span class="unit">%</span></div>
+        </label>
       </div>
-      <label class="field"><span>Name</span><input v-model="state.form.name" maxlength="50" class="form-name" placeholder="z. B. Feuerdrache"></label>
-      <label v-if="state.form.kind!=='enchant'" class="field"><span>Schule</span>
-        <select v-model="state.form.school"><option v-if="state.form.kind!=='damage'" value="any">alle Schulen</option><option v-for="s in SCHOOLS" :key="s" :value="s">{{ schoolName(s) }}</option></select></label>
-      <template v-if="state.form.kind==='damage'">
-        <div class="two"><label class="field"><span>Schaden von</span><input inputmode="numeric" v-model="state.form.min" class="form-min"></label><label class="field"><span>bis</span><input inputmode="numeric" v-model="state.form.max" class="form-max"></label></div>
-        <div class="two"><label class="field"><span>Über Zeit gesamt</span><input inputmode="numeric" v-model="state.form.dotTotal"></label><label class="field"><span>Runden</span><input inputmode="numeric" v-model="state.form.dotRounds"></label></div>
-      </template>
-      <label v-else-if="state.form.kind==='enchant'" class="field"><span>Bonus (flach, z. B. 100)</span><input inputmode="numeric" v-model="state.form.flat"></label>
-      <label v-else class="field"><span>Prozent ({{ ['shield','weakness'].includes(state.form.kind) ? 'negativ, z. B. -50' : 'z. B. 35' }})</span><input inputmode="text" v-model="state.form.pct" class="form-pct"></label>
       <button class="btn save-form" @click="saveForm">Speichern</button>
+      <button v-if="state.form.id" class="btn ghost danger delete-form" @click="deleteFormCard">Karte löschen</button>
     </div>
   </div>
 
