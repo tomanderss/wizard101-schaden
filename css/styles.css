@@ -424,3 +424,51 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .t-res .tile-label { letter-spacing: .08em; }
 .enemy-edit-schools .school-chip { width: 34px; height: 34px; }
 .enemy-edit-schools { gap: 4px; }
+
+/* ── Gegner-Zeile gleichmäßig: 7 Schulen + Boss mit gleichem Abstand ── */
+.enemy-row { display: flex; align-items: center; justify-content: space-between; gap: 0; margin-top: 8px; }
+.enemy-sep { width: 1px; height: 18px; background: var(--stroke-2); flex: none; }
+.enemy-row .boss-chip { height: 28px; padding: 0 10px; flex: none; }
+
+/* ── HP-Kachel: Tippen = Drehrad, Tastatur-Knopf ── */
+.t-hp .tile-top { justify-content: space-between; }
+.hp-label { width: auto; color: var(--muted); }
+.hp-kbd { flex: none; width: 26px; height: 22px; margin: -4px -4px 0 0; border-radius: 7px; display: grid; place-items: center; color: var(--muted); background: rgba(255,255,255,.06); }
+.t-hp.open { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+
+/* ── Resist UND Boost gleichzeitig ── */
+.rb-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 36px; flex: none; }
+.rb { display: flex; align-items: center; min-width: 0; padding: 0 4px; border-radius: 8px; background: rgba(255,255,255,.03); border: 1px solid transparent; }
+.rb input { width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; background: transparent; outline: none; font-size: 16px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.rb em { font-style: normal; font-size: .7rem; color: var(--dim); margin-left: 1px; }
+.rb-res input { color: var(--no); } .rb-boost input { color: var(--ok); }
+.rb input::placeholder { color: var(--dim); font-weight: 600; }
+.rb-res.on { border-color: color-mix(in srgb, var(--no) 45%, transparent); background: color-mix(in srgb, var(--no) 9%, transparent); }
+.rb-boost.on { border-color: color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.t-res { padding-left: 6px; padding-right: 6px; }
+.t-res .tile-label { color: var(--muted); letter-spacing: .06em; }
+
+/* ── Ziffernwalzen ── */
+.hp-wheel { animation: popIn .25s var(--ease); }
+.hw-head { display: flex; align-items: baseline; justify-content: space-between; font-size: .66rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.hw-head b { font-size: 1.3rem; letter-spacing: -.01em; color: var(--text); font-variant-numeric: tabular-nums; }
+.hw-cols { position: relative; display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 6px; height: 108px; }
+.hw-band { position: absolute; left: 0; right: 0; top: 36px; height: 36px; border-radius: 10px; background: var(--acc-soft); border: 1px solid var(--acc-line); pointer-events: none; }
+.wcol { position: relative; width: 40px; height: 108px; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; padding: 36px 0; box-sizing: border-box; overscroll-behavior: contain; touch-action: pan-y;
+  scroll-padding-top: 36px; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+.wcol::-webkit-scrollbar { display: none; }
+.wd { height: 36px; line-height: 36px; text-align: center; scroll-snap-align: start; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.wcol.five .wd { color: var(--acc); }
+.hw-dot { font-size: 1.5rem; font-weight: 800; color: var(--dim); align-self: center; }
+.hw-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.hw-actions .link-btn { display: flex; align-items: center; gap: 6px; }
+.hw-done { min-width: 96px; }
+.rb-top { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; }
+.rb-top .tile-label { width: auto; padding-left: 4px; letter-spacing: .04em; font-size: .56rem; }
+.rb-l-res { color: color-mix(in srgb, var(--no) 75%, var(--muted)); }
+.t-res .rb-l-boost { color: color-mix(in srgb, var(--ok) 75%, var(--muted)); }
+.t-res .rb-l-res { color: color-mix(in srgb, var(--no) 75%, var(--muted)); }
+.rb-top .res-reset { margin: -2px -2px 0 0; }
+.rb-top { grid-template-columns: 1fr 1fr; }
+.rb-top .tile-label { letter-spacing: .02em; font-size: .54rem; padding-left: 3px; }
+.t-res .res-reset { position: absolute; top: -9px; right: -7px; z-index: 2; width: 22px; height: 22px; margin: 0; border-radius: 50%; line-height: 22px; font-size: .78rem; border: 1px solid var(--acc-line); background: var(--surface-3); box-shadow: 0 2px 8px rgba(0,0,0,.4); }

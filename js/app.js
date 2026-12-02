@@ -103,6 +103,7 @@ const state = reactive({
   busy: '',
   updateReady: false,
   enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
+  hpWheel: false,    // Ziffernwalzen für Gegner-HP offen
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
@@ -135,6 +136,9 @@ const resistValue = computed(() => {
 });
 const resistShown = computed(() => (state.combat.resistManual ? state.combat.resistVal : autoResist.value ? String(Math.abs(autoResist.value)) : ''));
 const resistIsBoost = computed(() => (state.combat.resistManual ? state.combat.resistMode === 'boost' : autoResist.value < 0));
+/** Resist UND Boost immer gleichzeitig zeigen (Nutzerwunsch); aktiv ist höchstens einer. */
+const resShown = computed(() => (resistIsBoost.value ? '' : resistShown.value));
+const boostShown = computed(() => (resistIsBoost.value ? resistShown.value : ''));
 /** Die Karte, die gerechnet wird: echte Karte oder der eingetippte Grundschaden. */
 const attack = computed(() => {
   if (state.combat.mode === 'card') return card.value;
@@ -231,9 +235,9 @@ function toggleResistMode() {
   if (!state.combat.resistManual) { state.combat.resistVal = resistShown.value; state.combat.resistManual = true; state.combat.resistMode = resistIsBoost.value ? 'boost' : 'resist'; }
   state.combat.resistMode = state.combat.resistMode === 'boost' ? 'resist' : 'boost';
 }
-function onResistInput(e) {
-  if (!state.combat.resistManual) state.combat.resistMode = resistIsBoost.value ? 'boost' : 'resist';
-  state.combat.resistManual = true; state.combat.resistVal = e.target.value;
+/** Eingabe in Resist ODER Boost — der jeweils andere Wert fällt dabei weg. */
+function onResistInput(e, mode = 'resist') {
+  state.combat.resistManual = true; state.combat.resistMode = mode; state.combat.resistVal = e.target.value;
 }
 function resistAuto() { state.combat.resistManual = false; state.combat.resistVal = ''; }
 function pickEnemySchool(s) { state.combat.enemySchool = state.combat.enemySchool === s ? null : s; }
@@ -262,7 +266,45 @@ function hpPointerMove(e) {
 }
 function hpPointerUp(e) {
   const s = spin; spin = null;
-  if (s && !s.moved) e.currentTarget.querySelector('.hp-input')?.focus();
+  if (s && !s.moved && !e.target.closest?.('.hp-kbd')) openHpWheel();
+}
+function hpKeyboard() { closeHpWheel(); nextTick(() => document.querySelector('.hp-input')?.focus()); }
+
+// ── Gegner-HP-Drehrad als Ziffernwalzen (Antippen der HP-Kachel) ──
+// Sechs Walzen: 100.000er … 10er und eine 5er-Walze (0/5) — jede Walze ist eine
+// native Scrollliste mit Einrasten, dadurch fühlt sich das Drehen auf dem iPhone
+// wie ein echtes Rad an. Jede Bewegung setzt sofort die HP (Ergebnis rechnet live).
+const WHEEL_COLS = [100000, 10000, 1000, 100, 10, 5];
+const WHEEL_ROW = 36;
+const wheelDigits = (place) => (place === 5 ? [0, 5] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+function openHpWheel() {
+  if (state.hpWheel) { closeHpWheel(); return; }
+  state.hpWheel = true;
+  const v = Math.min(999995, Math.round((state.combat.hp === '' ? state.settings.hpStart : Number(state.combat.hp) || 0) / 5) * 5);
+  if (state.combat.hp === '') state.combat.hp = String(v);
+  log('app', 'HP-Drehrad geöffnet', { start: v });
+  nextTick(() => {
+    document.querySelectorAll('.wcol').forEach((col, i) => {
+      const place = WHEEL_COLS[i];
+      const digit = place === 5 ? (v % 10 >= 5 ? 1 : 0) : Math.floor(v / place) % 10;
+      col.scrollTop = digit * WHEEL_ROW;
+    });
+  });
+}
+function closeHpWheel() { state.hpWheel = false; }
+let wheelRaf = 0;
+function onWheelScroll() {
+  if (wheelRaf) return;
+  wheelRaf = requestAnimationFrame(() => {
+    wheelRaf = 0;
+    let v = 0;
+    document.querySelectorAll('.wcol').forEach((col, i) => {
+      const place = WHEEL_COLS[i];
+      const idx = Math.round(col.scrollTop / WHEEL_ROW);
+      v += place === 5 ? Math.min(1, Math.max(0, idx)) * 5 : Math.min(9, Math.max(0, idx)) * place;
+    });
+    if (String(v) !== state.combat.hp) state.combat.hp = String(v);
+  });
 }
 function hpWheel(e) {
   const cur = state.combat.hp === '' ? state.settings.hpStart : state.combat.hp;
@@ -545,7 +587,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, pickEnemySchool, hpPointerDown, hpPointerMove, hpPointerUp, hpWheel, enemyRows, setEnemyValue, resetEnemyTable, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, hpKeyboard, openHpWheel, closeHpWheel, onWheelScroll, WHEEL_COLS, wheelDigits, pickEnemySchool, hpPointerDown, hpPointerMove, hpPointerUp, hpWheel, enemyRows, setEnemyValue, resetEnemyTable, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -600,10 +642,9 @@ const App = {
             <button class="step" @click="state.combat.pips++">+</button>
           </div>
         </template>
-        <div class="enemy-row">
-          <div class="enemy-schools" role="group" aria-label="Schule des Gegners">
-            <button v-for="s in SCHOOLS" :key="s" class="chip school-chip enemy-chip" :class="['s-' + s, { on: state.combat.enemySchool===s }]" @click="pickEnemySchool(s)" v-html="ic(s, 15)" :aria-label="'Gegner ' + schoolName(s)"></button>
-          </div>
+        <div class="enemy-row" role="group" aria-label="Gegner: Schule und Boss">
+          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip enemy-chip" :class="['s-' + s, { on: state.combat.enemySchool===s }]" @click="pickEnemySchool(s)" v-html="ic(s, 15)" :aria-label="'Gegner ' + schoolName(s)"></button>
+          <span class="enemy-sep" aria-hidden="true"></span>
           <button class="chip boss-chip" :class="{ on: state.combat.boss }" @click="state.combat.boss = !state.combat.boss" :aria-pressed="state.combat.boss">Boss</button>
         </div>
         <div class="strip" :class="'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2)">
@@ -611,17 +652,19 @@ const App = {
             <label class="tile t-dmg"><span>{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="600" class="base-input" aria-label="Grundschaden"></label>
             <label v-if="state.combat.useRange" class="tile t-dmg"><span>Bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="700" class="base-max" aria-label="Grundschaden bis"></label>
           </template>
-          <div class="tile t-hp spin" @pointerdown="hpPointerDown" @pointermove="hpPointerMove" @pointerup="hpPointerUp" @pointercancel="hpPointerUp" @wheel.prevent="hpWheel">
-            <span>Gegner-HP <i class="spin-hint">⇅</i></span>
-            <input inputmode="numeric" v-model="state.combat.hp" :placeholder="fmt(state.settings.hpStart)" class="hp-input" aria-label="Leben des Gegners (wischen zum Drehen)">
+          <div class="tile t-hp spin" :class="{ open: state.hpWheel }" @pointerdown="hpPointerDown" @pointermove="hpPointerMove" @pointerup="hpPointerUp" @pointercancel="hpPointerUp" @wheel.prevent="hpWheel">
+            <div class="tile-top"><span class="tile-label hp-label">Leben</span><button class="hp-kbd" @click.stop="hpKeyboard" aria-label="HP per Tastatur eingeben" v-html="ic('keyboard', 15)"></button></div>
+            <input inputmode="numeric" v-model="state.combat.hp" :placeholder="fmt(state.settings.hpStart)" class="hp-input" aria-label="Leben des Gegners (antippen = Drehrad)">
           </div>
-          <div class="tile t-res" :class="{ boost: resistIsBoost, manual: state.combat.resistManual }">
-            <div class="tile-top">
-              <button class="tile-label res-mode" @click="toggleResistMode" :aria-label="'Umschalten, jetzt ' + (resistIsBoost ? 'Boost' : 'Resist')">{{ resistIsBoost ? 'Boost' : 'Resist' }} <i>⇄</i></button>
-              <button v-if="state.combat.resistManual" class="res-tag res-reset" @click="resistAuto" aria-label="Zurück auf automatisch">↺</button>
-              <span v-else-if="state.combat.enemySchool" class="res-tag" title="aus der Gegner-Tabelle">auto</span>
+          <div class="tile t-res" :class="{ manual: state.combat.resistManual }">
+            <div class="tile-top rb-top">
+              <span class="tile-label rb-l-res">Resist</span><span class="tile-label rb-l-boost">Boost</span>
+              <button v-if="state.combat.resistManual" class="res-tag res-reset" @click="resistAuto" aria-label="Zurück auf automatisch (Gegner-Tabelle)">↺</button>
             </div>
-            <div class="tile-in"><input inputmode="decimal" :value="resistShown" @input="onResistInput" placeholder="0" class="resist-input" aria-label="Resist oder Boost in Prozent"><em>%</em></div>
+            <div class="rb-pair">
+              <label class="rb rb-res" :class="{ on: resShown !== '' }"><input inputmode="decimal" :value="resShown" @input="onResistInput($event, 'resist')" placeholder="0" class="resist-input" aria-label="Resist in Prozent"><em>%</em></label>
+              <label class="rb rb-boost" :class="{ on: boostShown !== '' }"><input inputmode="decimal" :value="boostShown" @input="onResistInput($event, 'boost')" placeholder="0" class="boost-input" aria-label="Boost in Prozent"><em>%</em></label>
+            </div>
           </div>
         </div>
         <div class="strip-opts">
@@ -631,8 +674,26 @@ const App = {
         </div>
       </div>
 
+      <!-- Gegner-HP-Drehrad: ersetzt solange die Multiplikatoren (Ergebnis bleibt sichtbar) -->
+        <div v-if="state.hpWheel" class="block hp-wheel" role="dialog" aria-label="Gegner-HP drehen">
+          <div class="hw-head"><span>Gegner-HP</span><b>{{ fmt(Number(state.combat.hp) || 0) }}</b></div>
+          <div class="hw-cols">
+            <div class="hw-band" aria-hidden="true"></div>
+            <template v-for="(place, i) in WHEEL_COLS" :key="place">
+              <span v-if="i === 3" class="hw-dot" aria-hidden="true">.</span>
+              <div class="wcol" :class="{ five: place === 5 }" @scroll.passive="onWheelScroll" :aria-label="place === 5 ? 'Einer (0 oder 5)' : place + 'er'">
+                <div v-for="d in wheelDigits(place)" :key="d" class="wd">{{ d }}</div>
+              </div>
+            </template>
+          </div>
+          <div class="hw-actions">
+            <button class="link-btn" @click="hpKeyboard"><span v-html="ic('keyboard', 15)"></span> Tastatur</button>
+            <button class="btn small primary hw-done" @click="closeHpWheel">Fertig</button>
+          </div>
+        </div>
+
       <!-- Schnell-Multiplikatoren: nur Richtung + gängige Werte groß, Rest eingeklappt -->
-      <div class="block">
+      <div v-show="!state.hpWheel" class="block">
         <div v-if="state.combat.mods.length" class="mod-row">
           <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
             <span class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
