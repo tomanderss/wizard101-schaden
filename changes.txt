@@ -1,3 +1,0 @@
-- Gegner-Leben: Antippen öffnet Ziffernwalzen (5er-Schritte), Tastatur über das Tastatur-Symbol
-- Resist und Boost stehen immer nebeneinander; ein eingetippter Wert nimmt den anderen raus
-- Gegnerschulen und Boss gleichmäßig verteilt
