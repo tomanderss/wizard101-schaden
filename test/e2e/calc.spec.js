@@ -423,6 +423,7 @@ test('Kartendaten: Prisma-Karte, Pierce-Karte und mehrfache Charms wirken im Rec
 test('DoT-Zauber: Urteil gilt für den Initialschaden, darunter „mit DoT reicht es“', async ({ page }) => {
   await open(page);
   await pickCard(page, 'feuerdrache'); // 240–280 + 300 über 3 Runden
+  await expect(page.locator('.res-dottotal')).toHaveText('Gesamt mit DoT 540 – 580 · Krit 1.080 – 1.160'); // auch ohne HP
   await page.locator('.hp-input').fill('600'); // initial höchstens 280 (Krit 560) → reicht nicht
   await expect(page.locator('.result')).toHaveClass(/v-no/);
   await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es nur mit Krit (nach 3 Runden)');

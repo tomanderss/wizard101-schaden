@@ -1,0 +1,1 @@
+- DoT-Zauber: Ergebnis zeigt die Gesamtsumme aus Initialschaden + DoT (normal und kritisch), auch ohne Gegner-HP

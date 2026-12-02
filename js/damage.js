@@ -202,6 +202,17 @@ export function verdict(values, hp) {
  * Normal: Initial + DoT; Krit: Krit-Initial + Krit-DoT. Ohne Direktschaden zählt
  * nur der DoT. Heilung/Schilde des Gegners während der Runden sind nicht drin.
  */
+/** Gesamtschaden Initial + DoT (normal und Krit) — auch ohne Gegner-HP. */
+export function dotTotals(result) {
+  if (!result || !result.dot) return null;
+  const d = result.dot;
+  return {
+    rounds: d.rounds,
+    normal: result.normal ? { min: result.normal.min + d.total, max: result.normal.max + d.total } : { min: d.total, max: d.total },
+    crit: result.crit ? { min: result.crit.min + d.critTotal, max: result.crit.max + d.critTotal } : { min: d.critTotal, max: d.critTotal },
+  };
+}
+
 export function dotVerdict(result, hp) {
   const h = Number(hp) || 0;
   if (!h || !result || !result.dot) return null;

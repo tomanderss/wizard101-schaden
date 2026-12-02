@@ -163,6 +163,8 @@ describe('DoT-Urteil (Initial + Schaden über Zeit)', () => {
     assert.equal(d2.state, 'crit'); // Krit: 340 + 1.560
     assert.equal(d2.missing.normal, 550);
     assert.equal(dotVerdict(r, 0), null);
+    const { dotTotals } = await import('../../js/damage.js');
+    assert.deepEqual(dotTotals(r), { rounds: 3, normal: { min: 950, max: 950 }, crit: { min: 1900, max: 1900 } });
     assert.equal(dotVerdict(evaluate({ school: 'death', min: 300, max: 300 }, {}, { hp: 900 }), 900), null);
     const pure = evaluate({ school: 'death', min: 0, max: 0, dot: { total: 435, rounds: 3 } }, {}, { hp: 400 });
     assert.equal(dotVerdict(pure, 400).state, 'sure');
