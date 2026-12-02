@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_RULES, ruleValue, pairKind, sanitizeRules, sanitizeOverrides, migrateLegacyTable, cellValue, enemyResist, setOverride, clearOverride, overrideCount, rulesFromRank, spinHp, spinMultiplier } from '../../js/resists.js';
+import { DEFAULT_RULES, ruleValue, pairKind, sanitizeRules, sanitizeOverrides, migrateLegacyTable, cellValue, enemyResist, setOverride, clearOverride, overrideCount, rulesFromRank } from '../../js/resists.js';
 
 const R = DEFAULT_RULES;
 test('Formel: eigene Schule Resist, Gegenschule Boost, Balance-Gegner Boost von Tod/Mythos/Leben', () => {
@@ -39,12 +39,4 @@ test('Reparieren und Rang-Hilfe', () => {
   assert.equal(r.mob.own, 30); assert.equal(r.mob.opp, 30); assert.equal(r.boss.own, 50);
   assert.equal(rulesFromRank(R, 12).boss.own, 80);
   assert.equal(ruleValue(sanitizeRules({ mob: { other: -10 } }), 'mob', 'fire', 'storm'), -10);
-});
-test('Drehrad: 5er-Raster, schneller = größere Sprünge, nie negativ', () => {
-  assert.equal(spinHp(5000, 1), 5005);
-  assert.equal(spinHp(5003, -1), 5000);
-  assert.equal(spinHp(10, -5), 0);
-  assert.equal(spinHp(1000, 2, 20), 1200);
-  assert.equal(spinMultiplier(0.1), 1);
-  assert.ok(spinMultiplier(2) > spinMultiplier(0.5));
 });

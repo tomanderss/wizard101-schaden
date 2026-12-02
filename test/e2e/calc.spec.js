@@ -298,44 +298,6 @@ test('Gegner-Tabelle in den Einstellungen ändert den Auto-Wert', async ({ page 
   await expect(page.locator('.res-normal')).toHaveText('650');
 });
 
-test('Gegner-HP-Drehrad: wischen in 5er-Schritten ab dem Startwert aus den Einstellungen', async ({ page }) => {
-  await open(page);
-  await openSettings(page, 'enemy');
-  await page.locator('.hp-start').fill('3000');
-  await page.locator('.back-btn').click();
-  const box = await page.locator('.t-hp').boundingBox();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i++) { await page.mouse.move(x, y - i * 5); await page.waitForTimeout(60); }
-  await page.mouse.up();
-  const hp = Number(await page.locator('.hp-input').inputValue());
-  expect(hp).toBeGreaterThan(3000);
-  expect(hp % 5).toBe(0);
-  for (let i = 1; i <= 4; i++) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 12, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(120); }
-  expect(Number(await page.locator('.hp-input').inputValue())).toBeLessThan(hp);
-  await page.locator('.hp-kbd').click();
-  await expect(page.locator('.hp-input')).toBeFocused();
-});
-
-test('Antippen der Gegner-HP öffnet die Ziffernwalzen (5er-Schritte), Ergebnis bleibt sichtbar', async ({ page }) => {
-  await open(page);
-  await page.locator('.base-input').fill('1000');
-  await page.locator('.t-hp').click();
-  await expect(page.locator('.hp-wheel')).toBeVisible();
-  await expect(page.locator('.hp-input')).not.toBeFocused();
-  await expect(page.locator('.hp-input')).toHaveValue('5000'); // Startwert
-  await expect(page.locator('.result')).toBeVisible();
-  // Tausender-Walze auf 1 drehen, 5er-Walze auf 5 → 1.005
-  await page.locator('.wcol').nth(1).evaluate((c) => { c.scrollTop = 0; });
-  await page.locator('.wcol').nth(2).evaluate((c) => { c.scrollTop = 36; });
-  await page.locator('.wcol').nth(5).evaluate((c) => { c.scrollTop = 36; });
-  await expect(page.locator('.hp-input')).toHaveValue('1005');
-  await expect(page.locator('.res-verdict')).toBeVisible();
-  await page.locator('.hw-done').click();
-  await expect(page.locator('.hp-wheel')).toHaveCount(0);
-  await expect(page.locator('.quick-main')).toBeVisible();
-});
 
 test('Gegner-Formel: alles vorbelegt, passt sich an, Korrekturen bleiben und lassen sich zurücknehmen', async ({ page }) => {
   await open(page);

@@ -60,7 +60,7 @@ export function loadProfiles() {
 
 // ── Einstellungen ───────────────────────────────────────────────────────────
 export function defaultSettings() {
-  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyRules: sanitizeRules(null), enemyOverrides: { mob: {}, boss: {} }, hpStart: 5000 };
+  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyRules: sanitizeRules(null), enemyOverrides: { mob: {}, boss: {} } };
 }
 export function loadSettings() {
   const s = load(KEYS.SETTINGS, {}) || {};
@@ -72,7 +72,7 @@ export function loadSettings() {
     enemyRules: sanitizeRules(s.enemyRules),
     enemyOverrides: s.enemyOverrides ? sanitizeOverrides(s.enemyOverrides) : migrateLegacyTable(s.enemyTable),
     enemyTable: undefined,
-    hpStart: Math.max(0, Math.round(num(s.hpStart, d.hpStart) / 5) * 5),
+    hpStart: undefined,
     curve: {
       dmg: { ...d.curve.dmg, ...(c.dmg || {}) },
       res: { ...d.curve.res, ...(c.res || {}) },
