@@ -13,9 +13,9 @@
 // Resist ab, BEVOR die Kurve greift. Die Konstanten sind „Dashboard-Werte“,
 // die KingsIsle ändern kann — deshalb in den Einstellungen änderbar.
 //
-// NUTZERREGEL: Nach JEDEM Schritt wird auf eine ganze Zahl GERUNDET
-// (kaufmännisch: 355,1 → 355, 355,5 → 356, 1560,6 → 1561), erst dann kommt
-// der nächste Faktor. (Anfangs abgerundet — Nutzerkorrektur: generell runden.)
+// NUTZERREGEL: Nach JEDEM Schritt wird auf eine ganze Zahl ABGERUNDET
+// (355,1 → 355, 355,9 → 355, 1560,6 → 1560), erst dann kommt der nächste
+// Faktor. (Zwischenzeitlich kaufmännisch — Nutzerwunsch: doch immer abrunden.)
 
 export const SCHOOLS = ['fire', 'ice', 'storm', 'myth', 'life', 'death', 'balance'];
 export const ASTRAL = ['sun', 'moon', 'star', 'shadow'];
@@ -51,7 +51,8 @@ export function incomingFactor(resistPct, piercePct, c = DEFAULT_CURVE) {
 
 // Kaufmännisch runden (ab ,5 auf). Das kleine Epsilon fängt Gleitkomma-Reste
 // ab (z. B. 1,15 × 100 = 114,999…), damit ,5 wirklich aufgerundet wird.
-const rnd = (x) => Math.round(x + 1e-9);
+// NUTZERREGEL: nach jedem Schritt ABRUNDEN (Epsilon gegen Gleitkomma-Reste, 0,1+0,2 …).
+const rnd = (x) => Math.floor(x + 1e-9);
 
 /** Gilt ein Modifikator für diese Schule? (school: 'any' | Schule | [Schulen]) */
 export function modApplies(mod, school) {

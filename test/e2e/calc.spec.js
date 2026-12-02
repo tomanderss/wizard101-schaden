@@ -101,7 +101,7 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await addModCard(page, 'blade', 'feuerklinge');
   await addModCard(page, 'trap', 'feint');
   await setResist(page, 20);
-  await expect(page.locator('.res-normal')).toHaveText(/^1\.249 – /); // 1560,6→1561, ×0,8 = 1248,8 → 1249 (kaufmännisch)
+  await expect(page.locator('.res-normal')).toHaveText(/^1\.248 – /); // 1560,6→1560, ×0,8 = 1248 (abgerundet)
   await page.locator('.hp-input').fill('2000');
   await expect(page.locator('.result')).toHaveClass(/v-crit/);
   await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
@@ -147,7 +147,7 @@ test('Auswahl übersteht einen Neustart', async ({ page }) => {
   await quick(page, 'blade', 5);
   await page.waitForTimeout(400);
   await page.reload();
-  await expect(page.locator('.res-normal')).toHaveText('352'); // 335 × 1,05 = 351,75 → 352
+  await expect(page.locator('.res-normal')).toHaveText('351'); // 335 × 1,05 = 351,75 → 351
 });
 
 test('Schulfilter in der Kartenauswahl', async ({ page }) => {

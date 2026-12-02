@@ -32,7 +32,7 @@ describe('Grenzkurve (Final Bastion, PvE)', () => {
   });
 });
 
-describe('Rundungsregel: nach jedem Schritt kaufmännisch runden', () => {
+describe('Rundungsregel: nach jedem Schritt abrunden', () => {
   test('335 × 1,06 = 355 (nicht 355,1)', () => {
     const h = computeHit(335, { school: 'fire', mods: [{ kind: 'blade', pct: 6, school: 'any' }] });
     assert.equal(h.steps.at(-1).value, 355);
@@ -44,10 +44,10 @@ describe('Rundungsregel: nach jedem Schritt kaufmännisch runden', () => {
       target: { resist: 30 } });
     for (const s of h.steps) assert.equal(s.value, Math.floor(s.value));
   });
-  test('ab ,5 wird aufgerundet, darunter abgerundet', () => {
+  test('immer abgerundet, auch ab ,5', () => {
     assert.equal(computeHit(1000, { school: 'fire', mods: [{ kind: 'trap', pct: 70 }, { kind: 'blade', pct: 35 }, { kind: 'blade', pct: 35 }] }).steps[1].value, 1350);
-    assert.equal(computeHit(1156, { school: 'fire', mods: [{ kind: 'blade', pct: 35 }] }).normal, 1561); // 1560,6 → 1561
-    assert.equal(computeHit(101, { school: 'fire', mods: [{ kind: 'blade', pct: 50 }] }).normal, 152); // 151,5 → 152
+    assert.equal(computeHit(1156, { school: 'fire', mods: [{ kind: 'blade', pct: 35 }] }).normal, 1560); // 1560,6 → 1560
+    assert.equal(computeHit(101, { school: 'fire', mods: [{ kind: 'blade', pct: 50 }] }).normal, 151); // 151,5 → 151
     assert.equal(computeHit(337, { school: 'fire', mods: [{ kind: 'blade', pct: 6 }] }).normal, 357); // 357,22 → 357
   });
   test('Gleitkomma-Rest kostet keinen Punkt (100 × 1,15 = 115)', () => {
