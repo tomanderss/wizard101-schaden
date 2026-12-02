@@ -192,3 +192,36 @@ test('EINE Ergebnisanzeige: Spanne, Ø, Krit, Faktor und Urteil zusammen', async
   await expect(page.locator('.rline.crit')).toContainText('3.000');
   await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
 });
+
+test('Favoriten: per ★ festlegen, oben anzeigen, je Richtung getrennt, bleiben nach Neustart', async ({ page }) => {
+  await open(page);
+  await page.locator('.quick-more summary').click();
+  await page.locator('.fav-edit').click();
+  await page.locator('.quick-grid .qv', { hasText: /^\+45$/ }).click();
+  await page.locator('.quick-grid .qv', { hasText: /^\+25$/ }).click();
+  await expect(page.locator('.quick-main .qv')).toHaveText(['+30', '+35', '+40', '+45', '+70']);
+  await page.locator('.pol-minus').click();
+  await expect(page.locator('.quick-main .qv')).toHaveText(['−25', '−30', '−50', '−70', '−80']);
+  await page.locator('.custom-pct-input').fill('33');
+  await page.locator('.fav-add').click();
+  await expect(page.locator('.quick-main .qv')).toContainText(['−33']);
+  await page.locator('.fav-edit').click();
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
+  await expect(page.locator('.quick-main .qv')).toContainText(['−33']);
+  await page.locator('.pol-plus').click();
+  await expect(page.locator('.quick-main .qv')).toHaveText(['+30', '+35', '+40', '+45', '+70']);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.quick-main .qv', { hasText: '+45' }).click();
+  await expect(page.locator('.res-normal')).toHaveText('1.450');
+});
+
+test('eigener Wert direkt hinzufügen', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.quick-more summary').click();
+  await page.locator('.custom-pct-input').fill('12');
+  await page.locator('.custom-pct .btn', { hasText: 'Hinzufügen' }).click();
+  await expect(page.locator('.res-normal')).toHaveText('1.120');
+});

@@ -17,6 +17,7 @@ import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration } from './updates.js';
+import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES } from './favorites.js';
 
 const { KEYS } = Store;
 /** Schnell-Multiplikatoren: Art, Vorzeichen, Seite. */
@@ -45,7 +46,6 @@ const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 
  *  Klinge/Falle/… zu unterscheiden?“: für Werte ohne Schule nicht — alles wird
  *  multipliziert, die Art ändert nur die Rundungs-Reihenfolge um 1–2 Punkte).
  *  Gängige Werte groß, der Rest eingeklappt. */
-const QUICK_COMMON = { 1: [25, 30, 35, 40, 70], '-1': [25, 30, 50, 70, 80] };
 const POS_KINDS = ['blade', 'trap', 'global', 'aura'];
 const NEG_KINDS = ['shield', 'weakness'];
 const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield'];
@@ -99,6 +99,8 @@ const state = reactive({
   showSteps: false,
   busy: '',
   updateReady: false,
+  favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
+  customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
 });
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
@@ -185,6 +187,24 @@ function addQuick(pct) {
   const sign = state.combat.quickSign < 0 ? -1 : 1;
   const kind = sign > 0 ? 'blade' : 'shield';
   state.combat.mods.push({ uid: uid(), cardId: null, name: sign > 0 ? 'Verstärkung' : 'Schwächung', kind, pct: sign * pct, school: 'any', side: MOD_SIDE[kind] });
+}
+const favorites = computed(() => favoritesFor(state.settings, state.combat.quickSign));
+function toggleFav(v) {
+  const key = state.combat.quickSign < 0 ? 'neg' : 'pos';
+  const fav = { pos: favoritesFor(state.settings, 1), neg: favoritesFor(state.settings, -1) };
+  fav[key] = toggleFavorite(fav[key], v);
+  state.settings.favorites = fav;
+  log('app', 'Favoriten geändert', { key, count: fav[key].length });
+}
+function resetFavs() {
+  const key = state.combat.quickSign < 0 ? 'neg' : 'pos';
+  state.settings.favorites = { pos: favoritesFor(state.settings, 1), neg: favoritesFor(state.settings, -1), [key]: DEFAULT_FAVORITES[key].slice() };
+}
+function addCustomPct(asFav) {
+  const n = cleanPct(state.customPct);
+  if (n == null) { toast('Bitte einen Wert zwischen 1 und 500 eingeben'); return; }
+  if (asFav) { if (!favorites.value.includes(n)) toggleFav(n); toast('Als Favorit gespeichert'); } else addQuick(n);
+  state.customPct = '';
 }
 function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.uid !== id); }
 function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
@@ -448,8 +468,9 @@ const App = {
   setup() {
     return {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
-      SCHOOLS, KINDS, QUICK_KINDS, QUICK_COMMON, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
+      SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
+      favorites, toggleFav, resetFavs, addCustomPct,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -533,12 +554,24 @@ const App = {
           <button class="pol-minus" :class="{ on: state.combat.quickSign < 0 }" @click="state.combat.quickSign = -1">− Schwächung</button>
         </div>
         <div class="quick-main" :class="{ neg: state.combat.quickSign < 0 }">
-          <button v-for="v in QUICK_COMMON[state.combat.quickSign < 0 ? '-1' : 1]" :key="v" class="qv big" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+          <button v-for="v in favorites" :key="v" class="qv big fav" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+          <span v-if="!favorites.length" class="muted small">Keine Favoriten — unter „Weitere Werte“ mit ★ festlegen.</span>
         </div>
         <details class="more quick-more">
-          <summary>Weitere Werte</summary>
-          <div class="quick-grid" :class="'neg-' + (state.combat.quickSign < 0)">
-            <button v-for="v in QUICK_STEPS" :key="v" class="qv" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+          <summary>Weitere Werte &amp; Favoriten</summary>
+          <div class="fav-bar">
+            <button class="chip fav-edit" :class="{ on: state.favEdit }" @click="state.favEdit = !state.favEdit"><span class="star">★</span> {{ state.favEdit ? 'Fertig' : 'Favoriten bearbeiten' }}</button>
+            <button v-if="state.favEdit" class="link-btn fav-reset" @click="resetFavs">Standard</button>
+          </div>
+          <p v-if="state.favEdit" class="kind-hint">Werte antippen, um sie als Favorit oben anzuzeigen oder zu entfernen (je Richtung getrennt).</p>
+          <div class="quick-grid" :class="['neg-' + (state.combat.quickSign < 0), { editing: state.favEdit }]">
+            <button v-for="v in QUICK_STEPS" :key="v" class="qv" :class="{ isfav: favorites.includes(v) }" @click="state.favEdit ? toggleFav(v) : addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+          </div>
+          <div class="custom-pct">
+            <input inputmode="decimal" v-model="state.customPct" placeholder="Eigener Wert, z. B. 33" class="custom-pct-input" aria-label="Eigener Prozentwert">
+            <span class="unit">%</span>
+            <button class="btn small ghost" @click="addCustomPct(false)">Hinzufügen</button>
+            <button class="btn small ghost fav-add" @click="addCustomPct(true)" aria-label="Als Favorit speichern">★</button>
           </div>
           <div class="row-actions">
             <button class="link-btn from-cards" @click="openPicker('mod', state.combat.quickSign < 0 ? 'neg' : 'pos')"><span v-html="ic('search', 14)"></span> Aus Kartendaten</button>
