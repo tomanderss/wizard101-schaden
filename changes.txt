@@ -1,1 +1,0 @@
-- Schnellrechner: Favoriten für Verstärkung und Schwächung festlegen (★), eigene Werte eingeben
