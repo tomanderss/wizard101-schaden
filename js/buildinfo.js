@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.19';
-export const BUILD_HASH = '6964dda';
+export const BUILD      = '0.20';
+export const BUILD_HASH = '67f7c47';
 
 export const CHANGELOG = [
+  {
+    "version": "0.20",
+    "date": "02.12.2026",
+    "changes": [
+      "- Update-Prüfung läuft bei offener App jede Minute im Hintergrund"
+    ]
+  },
   {
     "version": "0.19",
     "date": "02.12.2026",
