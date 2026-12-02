@@ -409,7 +409,8 @@ async function autoUpdateCheck(reason) {
   const r = await silentCheck(swReg, { last: lastAutoCheck });
   if (r === 'skip') return r;
   lastAutoCheck = Date.now();
-  log('sw', 'Automatische Update-Prüfung', { reason, result: r, tookMs: Math.round(performance.now() - t0) });
+  // Minütliche Prüfungen nicht protokollieren, solange nichts passiert (Protokoll bleibt lesbar).
+  if (reason !== 'interval' || r !== 'current') log('sw', 'Automatische Update-Prüfung', { reason, result: r, tookMs: Math.round(performance.now() - t0) });
   if (r === 'ready') state.updateReady = true;
   return r;
 }
@@ -935,10 +936,11 @@ async function init() {
         log('sw', 'Neue Version bereit');
       });
       // Auch ohne manuelle Prüfung: beim Start, beim Zurückkehren in die App
-      // und alle 30 Minuten still nachsehen (Hinweis in der Bildschirmmitte).
+      // und bei offener App jede Minute still nachsehen (Hinweis in der
+      // Bildschirmmitte). Nur sichtbar — im Hintergrund wird nicht abgefragt.
       autoUpdateCheck('start');
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoUpdateCheck('visible'); });
-      setInterval(() => autoUpdateCheck('interval'), 30 * 60 * 1000);
+      setInterval(() => { if (document.visibilityState === 'visible' && !state.updateReady) autoUpdateCheck('interval'); }, 60 * 1000);
     } catch (e) { log('sw', 'Service Worker fehlgeschlagen', e); }
   }
 }
