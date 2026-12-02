@@ -100,6 +100,7 @@ const state = reactive({
   form: null,         // eigene Karte anlegen
   toast: '', toastKey: 0,
   whatsNew: [],
+  whatsNewAll: false,  // true = kompletter Verlauf (aus den Einstellungen), sonst nur Neues
   showSteps: false,
   busy: '',
   updateReady: false,
@@ -520,6 +521,8 @@ function restartForUpdate() {
   navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
   swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
 }
+/** Kompletter Änderungsverlauf auf Abruf (Einstellungen ▸ Daten). */
+function showChangelog() { state.whatsNewAll = true; state.whatsNew = CHANGELOG.slice(); log('app', 'Änderungsverlauf geöffnet', { entries: CHANGELOG.length }); }
 function maybeShowWhatsNew() {
   const seen = Store.load(KEYS.SEEN_VERSION, null);
   state.whatsNew = newEntries(CHANGELOG, seen);
@@ -587,7 +590,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -872,6 +875,7 @@ const App = {
       </div>
       <div class="block about">
         <button class="version" @click="checkForUpdate">Version {{ BUILD }} — auf Update prüfen</button>
+        <button class="btn ghost changelog-btn" @click="showChangelog"><span v-html="ic('sparkle', 16)"></span> Alle Änderungen anzeigen</button>
         <p class="muted small">Inoffizielles Fan-Werkzeug. Wizard101 ist eine Marke von KingsIsle Entertainment. Kartendaten: Wizard101 Central Wiki, deutsche Namen: wizard101freak-Wiki. Formel: Final Bastion.</p>
       </div>
     </template>
@@ -1052,9 +1056,9 @@ const App = {
   </div>
 
   <!-- Was ist neu / Update -->
-  <div v-if="state.whatsNew.length" class="sheet-bg" @click.self="state.whatsNew=[]">
+  <div v-if="state.whatsNew.length" class="sheet-bg" @click.self="state.whatsNew=[]; state.whatsNewAll=false">
     <div class="sheet news">
-      <div class="sheet-head"><b>Was ist neu</b><button class="icon-btn small" @click="state.whatsNew=[]" v-html="ic('x')" aria-label="Schließen"></button></div>
+      <div class="sheet-head"><b>{{ state.whatsNewAll ? 'Alle Änderungen' : 'Was ist neu' }}</b><button class="icon-btn small" @click="state.whatsNew=[]; state.whatsNewAll=false" v-html="ic('x')" aria-label="Schließen"></button></div>
       <div v-for="e in state.whatsNew" :key="e.version" class="news-entry"><b>Version {{ e.version }}</b> <span class="muted small">{{ e.date }}</span><ul><li v-for="(c,i) in e.changes" :key="i">{{ c }}</li></ul></div>
     </div>
   </div>

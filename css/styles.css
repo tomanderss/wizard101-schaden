@@ -483,3 +483,5 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .np-back { font-size: 1.2rem; color: var(--muted); }
 .np-done { width: 100%; margin-top: 8px; min-height: 46px; }
 .screen.calc .result { margin-bottom: 8px; }
+.sheet.news { overflow-y: auto; overscroll-behavior: contain; }
+.changelog-btn { margin-top: 8px; width: 100%; }
