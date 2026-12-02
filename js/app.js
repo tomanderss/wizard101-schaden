@@ -17,7 +17,7 @@ import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
-import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES } from './favorites.js';
+import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES, favCardsFirst, toggleFavCard } from './favorites.js';
 
 const { KEYS } = Store;
 /** Schnell-Multiplikatoren: Art, Vorzeichen, Seite. */
@@ -154,13 +154,21 @@ const result = computed(() => {
 const summary = computed(() => summarize(result.value, state.combat.hp));
 const fmtFactor = (f) => (f == null ? '' : '×' + f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
+// Favoriten (★ in der Auswahl, settings.favCards) stehen immer oben — auch
+// wenn sie sonst hinter der Anzeigegrenze lägen.
 const pickerResults = computed(() => {
   const p = state.picker;
   if (!p) return [];
-  if (p.mode === 'card') return searchCards(allCards.value, p.query, { kinds: ['damage'], school: p.schoolFilter, limit: 100 });
-  if (p.mode === 'enchant') return searchCards(allCards.value, p.query, { kinds: ['enchant'], limit: 60 });
-  return searchCards(allCards.value, p.query, { kinds: p.kinds || [p.kind], limit: 100 });
+  const opts = p.mode === 'card' ? { kinds: ['damage'], school: p.schoolFilter }
+    : p.mode === 'enchant' ? { kinds: ['enchant'] } : { kinds: p.kinds || [p.kind] };
+  const all = searchCards(allCards.value, p.query, { ...opts, limit: 100000 });
+  return favCardsFirst(all, state.settings.favCards).slice(0, p.mode === 'enchant' ? 60 : 100);
 });
+const isFavCard = (c) => (state.settings.favCards || []).includes(c.id);
+function toggleCardFav(c) {
+  state.settings.favCards = toggleFavCard(state.settings.favCards, c.id);
+  log('app', 'Karten-Favorit geändert', { count: state.settings.favCards.length });
+}
 const browseResults = computed(() => searchCards(allCards.value, state.browse.query, { kinds: [state.browse.kind], school: state.browse.school, limit: 300 }));
 
 // ── Persistenz ────────────────────────────────────────────────────────────────
@@ -477,7 +485,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -792,7 +800,7 @@ const App = {
       </div>
       <div class="pick-list">
         <button v-if="state.picker.mode==='enchant'" class="pick" @click="pickEnchant(null)"><span class="pick-name">Keine Verzauberung</span></button>
-        <button v-for="c in pickerResults" :key="c.id" class="pick" @click="state.picker.mode==='card' ? pickCard(c) : state.picker.mode==='enchant' ? pickEnchant(c) : addModCard(c)">
+        <div v-for="(c, i) in pickerResults" :key="c.id" class="pick" :class="{ isfav: isFavCard(c), 'fav-end': isFavCard(c) && !(pickerResults[i + 1] && isFavCard(pickerResults[i + 1])) }" role="button" tabindex="0" @click="state.picker.mode==='card' ? pickCard(c) : state.picker.mode==='enchant' ? pickEnchant(c) : addModCard(c)" @keydown.enter.self="$event.target.click()">
           <img v-if="cardImg(c)" class="card-thumb sm" :src="cardImg(c)" alt="">
           <span v-else class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
           <span class="pick-main">
@@ -800,7 +808,8 @@ const App = {
             <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span>{{ cardSummary(c) }}</span>
           </span>
           <span class="pick-pips" v-if="c.kind==='damage'">{{ c.pips }}</span>
-        </button>
+          <button class="pick-star" :class="{ on: isFavCard(c) }" @click.stop="toggleCardFav(c)" :aria-label="isFavCard(c) ? 'Aus Favoriten entfernen' : 'Als Favorit oben anzeigen'">{{ isFavCard(c) ? '★' : '☆' }}</button>
+        </div>
         <div v-if="!pickerResults.length" class="empty">
           <p>Nichts gefunden.</p>
           <p v-if="!state.bundled.length && !state.imported" class="muted small">Noch keine Kartendaten — Einstellungen ▸ Karten ▸ Kartendaten importieren.</p>

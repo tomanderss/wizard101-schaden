@@ -383,3 +383,10 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .tile-in > input { flex: 1 1 auto; }
 .tile { justify-content: flex-start; padding-top: 7px; }
 .tile .tile-label { display: block; width: 100%; }
+
+/* Karten-Favoriten in der Auswahl */
+.pick { cursor: pointer; }
+.pick-star { flex: none; width: 36px; height: 36px; margin-right: -4px; border-radius: 50%; font-size: 1.15rem; line-height: 1; color: var(--dim); }
+.pick-star.on { color: var(--maybe); text-shadow: 0 0 12px color-mix(in srgb, var(--maybe) 45%, transparent); }
+.pick.isfav { background: color-mix(in srgb, var(--maybe) 5%, transparent); }
+.pick.fav-end { margin-bottom: 10px; box-shadow: 0 1px 0 color-mix(in srgb, var(--maybe) 35%, transparent); }
