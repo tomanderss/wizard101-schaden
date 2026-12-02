@@ -41,6 +41,13 @@ const KIND_HELP = {
 };
 const NEGATIVE_KINDS = ['shield', 'weakness'];
 const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 100
+/** Schnell-Multiplikatoren nur noch nach Richtung (Nutzerfrage „gibt es einen Grund,
+ *  Klinge/Falle/… zu unterscheiden?“: für Werte ohne Schule nicht — alles wird
+ *  multipliziert, die Art ändert nur die Rundungs-Reihenfolge um 1–2 Punkte).
+ *  Gängige Werte groß, der Rest eingeklappt. */
+const QUICK_COMMON = { 1: [25, 30, 35, 40, 70], '-1': [25, 30, 50, 70, 80] };
+const POS_KINDS = ['blade', 'trap', 'global', 'aura'];
+const NEG_KINDS = ['shield', 'weakness'];
 const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield'];
 const STEP_LABEL = {
   base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Flacher Schaden',
@@ -56,7 +63,7 @@ function defaultCombat() {
   return {
     mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
-    mods: [], quickKind: 'blade',
+    mods: [], quickSign: 1,
     hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
   };
 }
@@ -108,7 +115,8 @@ const card = computed(() => (state.combat.mode === 'card' ? byId.value.get(state
 /** Die Schule, deren Werte zählen: bei einer Karte deren Schule (Schatten/Astral
  *  wählbar), im Schnellmodus die gewählte bzw. die Hauptschule des Profils. */
 const schoolLocked = computed(() => !!card.value && SCHOOLS.includes(card.value.school));
-const school = computed(() => (schoolLocked.value ? card.value.school : state.combat.school || profile.value.school));
+const school = computed(() => (schoolLocked.value ? card.value.school : card.value ? state.combat.school || profile.value.school : profile.value.school));
+const needsSchool = computed(() => !!card.value && !SCHOOLS.includes(card.value.school));
 const stats = computed(() => profile.value.stats[school.value] || { damage: 0, flat: 0, pierce: 0 });
 const enchant = computed(() => (state.combat.enchant ? byId.value.get(state.combat.enchant) || null : null));
 const enchantList = computed(() => allCards.value.filter((c) => c.kind === 'enchant').sort((a, b) => (a.flat || 0) - (b.flat || 0)));
@@ -149,7 +157,7 @@ const pickerResults = computed(() => {
   if (!p) return [];
   if (p.mode === 'card') return searchCards(allCards.value, p.query, { kinds: ['damage'], school: p.schoolFilter, limit: 100 });
   if (p.mode === 'enchant') return searchCards(allCards.value, p.query, { kinds: ['enchant'], limit: 60 });
-  return searchCards(allCards.value, p.query, { kinds: [p.kind], limit: 100 });
+  return searchCards(allCards.value, p.query, { kinds: p.kinds || [p.kind], limit: 100 });
 });
 const browseResults = computed(() => searchCards(allCards.value, state.browse.query, { kinds: [state.browse.kind], school: state.browse.school, limit: 300 }));
 
@@ -174,8 +182,9 @@ function setMode(m) { state.combat.mode = m; }
 function toggleRange() { state.combat.useRange = !state.combat.useRange; if (!state.combat.useRange) state.combat.baseMax = ''; }
 function selectProfile(id) { state.activeId = id; state.combat.school = null; }
 function addQuick(pct) {
-  const q = QUICK_KINDS.find((k) => k.kind === state.combat.quickKind) || QUICK_KINDS[0];
-  state.combat.mods.push({ uid: uid(), cardId: null, name: q.label, kind: q.kind, pct: q.sign * pct, school: 'any', side: MOD_SIDE[q.kind] });
+  const sign = state.combat.quickSign < 0 ? -1 : 1;
+  const kind = sign > 0 ? 'blade' : 'shield';
+  state.combat.mods.push({ uid: uid(), cardId: null, name: sign > 0 ? 'Verstärkung' : 'Schwächung', kind, pct: sign * pct, school: 'any', side: MOD_SIDE[kind] });
 }
 function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.uid !== id); }
 function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
@@ -187,7 +196,8 @@ function stepResist(d) {
 }
 
 function openPicker(mode, kind = null) {
-  state.picker = { mode, kind, query: '', schoolFilter: null };
+  const kinds = kind === 'pos' ? POS_KINDS : kind === 'neg' ? NEG_KINDS : null;
+  state.picker = { mode, kind: kinds ? null : kind, kinds, query: '', schoolFilter: null };
   nextTick(() => document.querySelector('.picker-search input')?.focus());
 }
 function closePicker() { state.picker = null; }
@@ -405,7 +415,7 @@ function stepText(s) {
   const how = s.factor ? `× ${s.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}` : s.add ? `${s.add > 0 ? '+' : '−'} ${fmt(Math.abs(s.add))}` : '';
   return { label: s.name && s.name !== label ? `${label}: ${s.name}` : label, how, value: fmt(s.value) };
 }
-const modLabel = (m) => (m.cardId ? m.name : (QUICK_KINDS.find((q) => q.kind === m.kind)?.label || KINDS[m.kind]));
+const modLabel = (m) => (m.cardId ? m.name : m.name === 'Verstärkung' || m.name === 'Schwächung' ? m.name : (QUICK_KINDS.find((q) => q.kind === m.kind)?.label || KINDS[m.kind]));
 
 const SCHOOL_COLOR = { fire: '#ff6a3d', ice: '#5ccfff', storm: '#b07cff', myth: '#ffd23d', life: '#4dea8a', death: '#c3c9d6', balance: '#f0a95b', sun: '#ffb347', moon: '#c9b6ff', star: '#ffe36e', shadow: '#9a86c8', any: '#8b97b5' };
 const schoolColor = (s) => SCHOOL_COLOR[s] || SCHOOL_COLOR.any;
@@ -438,7 +448,7 @@ const App = {
   setup() {
     return {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
-      SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
+      SCHOOLS, KINDS, QUICK_KINDS, QUICK_COMMON, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
@@ -453,25 +463,16 @@ const App = {
   <input id="img-input" type="file" accept="image/*" hidden @change="onImageInput">
   <!-- ═══════════ SCHNELLRECHNER (Startbildschirm) ═══════════ -->
   <section v-if="state.screen==='calc'" class="screen calc">
-    <header class="topbar">
-      <div class="brand"><img src="./icons/icon-192.png" alt=""><b>Schadensrechner</b></div>
-      <button class="icon-btn settings-btn" @click="state.screen='settings'" aria-label="Einstellungen" v-html="ic('gear', 22)"></button>
+    <header class="topbar appbar">
+      <div class="brand"><img src="./icons/icon-192.png" alt="">
+        <div class="brand-text"><b>Schadensrechner</b>
+          <small class="prof-tag" :class="'t-' + school"><span v-html="ic(school, 11)"></span>{{ profile.name }} · {{ fmt(stats.damage) }} % · Pierce {{ fmt(stats.pierce) }} %</small>
+        </div>
+      </div>
+      <button class="icon-btn settings-btn" @click="state.screen='settings'" aria-label="Einstellungen" v-html="ic('gear', 20)"></button>
     </header>
 
     <div class="calc-body">
-      <!-- Profil + Schule -->
-      <div class="block">
-        <div class="chip-row profile-row">
-          <button v-for="p in state.profiles" :key="p.id" class="chip prof-chip" :class="['s-' + p.school, { on: p.id===state.activeId }]" @click="selectProfile(p.id)">
-            <span v-html="ic(p.school, 16)"></span>{{ p.name }}
-          </button>
-        </div>
-        <div class="chip-row school-row">
-          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: school===s }]" :disabled="schoolLocked && school!==s" @click="state.combat.school=s" v-html="ic(s, 18)" :aria-label="schoolName(s)"></button>
-        </div>
-        <div class="stat-line"><b :class="'t-' + school">{{ schoolName(school) }}</b> · Schaden {{ fmt(stats.damage) }} % · Pierce {{ fmt(stats.pierce) }} %<span v-if="stats.flat"> · +{{ stats.flat }}</span> · Krit ×{{ String(profile.critMult).replace('.', ',') }}</div>
-      </div>
-
       <!-- Angriff -->
       <div class="block">
         <div class="seg">
@@ -501,6 +502,10 @@ const App = {
             </template>
             <span v-else class="cb-empty"><span v-html="ic('search', 20)"></span>Karte suchen (deutsch oder englisch)</span>
           </button>
+          <div v-if="needsSchool" class="chip-row school-row">
+            <span class="row-label">Schule</span>
+            <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: school===s }]" @click="state.combat.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
+          </div>
           <div v-if="card && card.perPip" class="pips-row">
             <span class="row-label">Pips</span>
             <button class="step" @click="state.combat.pips=Math.max(1,state.combat.pips-1)">−</button>
@@ -513,71 +518,71 @@ const App = {
         </button>
       </div>
 
-      <!-- Schnell-Multiplikatoren -->
+      <!-- Schnell-Multiplikatoren: nur Richtung + gängige Werte groß, Rest eingeklappt -->
       <div class="block">
-        <div class="block-title">Multiplikatoren <span class="hint">antippen = hinzufügen</span></div>
-        <div class="mod-row">
+        <div class="block-title">Multiplikatoren <span v-if="state.combat.mods.length" class="hint">antippen = entfernen</span></div>
+        <div v-if="state.combat.mods.length" class="mod-row">
           <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
             <span class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
-            <span class="mod-name">{{ modLabel(m) }}</span>
-            <span class="mod-x" v-html="ic('x', 14)"></span>
+            <span v-if="m.cardId" class="mod-name">{{ modLabel(m) }}</span>
+            <span class="mod-x" v-html="ic('x', 12)"></span>
           </button>
-          <span v-if="!state.combat.mods.length" class="muted small">Noch keine. Art wählen, dann Prozent antippen. Antippen eines Eintrags entfernt ihn.</span>
         </div>
-        <div class="seg kinds">
-          <button v-for="q in QUICK_KINDS" :key="q.kind" :class="['qk-' + q.kind, { on: state.combat.quickKind===q.kind }]" @click="state.combat.quickKind=q.kind">{{ q.label }}</button>
+        <div class="seg polarity">
+          <button class="pol-plus" :class="{ on: state.combat.quickSign > 0 }" @click="state.combat.quickSign = 1">+ Verstärkung</button>
+          <button class="pol-minus" :class="{ on: state.combat.quickSign < 0 }" @click="state.combat.quickSign = -1">− Schwächung</button>
         </div>
-        <p class="kind-hint">{{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).hint }}</p>
-        <div class="quick-grid" :class="'neg-' + (QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0)">
-          <button v-for="v in QUICK_STEPS" :key="v" class="qv" @click="addQuick(v)">{{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).sign < 0 ? '−' : '+' }}{{ v }}</button>
+        <div class="quick-main" :class="{ neg: state.combat.quickSign < 0 }">
+          <button v-for="v in QUICK_COMMON[state.combat.quickSign < 0 ? '-1' : 1]" :key="v" class="qv big" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
         </div>
-        <div class="row-actions">
-          <button class="link-btn" @click="openPicker('mod', state.combat.quickKind)"><span v-html="ic('search', 15)"></span> {{ QUICK_KINDS.find(q => q.kind===state.combat.quickKind).label }} aus Kartendaten</button>
-          <button v-if="state.combat.mods.length" class="link-btn danger" @click="clearMods">Alle entfernen</button>
-        </div>
-      </div>
-
-      <!-- Gegner -->
-      <div class="block">
-        <div class="block-title">Gegner</div>
-        <div class="enemy-grid">
-          <label class="field"><span>Leben des Gegners</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="z. B. 12500" class="hp-input"></label>
-          <div class="field">
-            <span>{{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }} gegen {{ schoolName(school) }}</span>
-            <div class="seg mini">
-              <button :class="{ on: state.combat.resistMode==='resist' }" @click="state.combat.resistMode='resist'">Resist</button>
-              <button :class="{ on: state.combat.resistMode==='boost' }" @click="state.combat.resistMode='boost'">Boost</button>
-            </div>
-            <div class="stepper">
-              <button class="step" @click="stepResist(-5)" aria-label="minus 5">−</button>
-              <input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input">
-              <span class="unit">%</span>
-              <button class="step" @click="stepResist(5)" aria-label="plus 5">+</button>
-            </div>
+        <details class="more quick-more">
+          <summary>Weitere Werte</summary>
+          <div class="quick-grid" :class="'neg-' + (state.combat.quickSign < 0)">
+            <button v-for="v in QUICK_STEPS" :key="v" class="qv" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
           </div>
-        </div>
-        <details class="more"><summary>Flacher Resist</summary>
-          <label class="field"><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0"></label>
+          <div class="row-actions">
+            <button class="link-btn from-cards" @click="openPicker('mod', state.combat.quickSign < 0 ? 'neg' : 'pos')"><span v-html="ic('search', 14)"></span> Aus Kartendaten</button>
+            <button v-if="state.combat.mods.length" class="link-btn danger" @click="clearMods">Alle entfernen</button>
+          </div>
         </details>
       </div>
-      <button class="btn ghost reset-btn" @click="resetAll">Alles zurücksetzen</button>
+
+      <!-- Gegner: Leben sichtbar, Resist/Boost eingeklappt -->
+      <div class="block">
+        <div class="block-title">Gegner</div>
+        <label class="field compact"><input inputmode="numeric" v-model="state.combat.hp" placeholder="Leben des Gegners" class="hp-input" aria-label="Leben des Gegners"></label>
+        <details class="more resist-more">
+          <summary>Resist / Boost <b v-if="state.combat.resistVal">{{ state.combat.resistVal }} % {{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }}</b><b v-else class="muted">keiner</b></summary>
+          <div class="seg mini">
+            <button :class="{ on: state.combat.resistMode==='resist' }" @click="state.combat.resistMode='resist'">Resist</button>
+            <button :class="{ on: state.combat.resistMode==='boost' }" @click="state.combat.resistMode='boost'">Boost</button>
+          </div>
+          <div class="stepper">
+            <button class="step" @click="stepResist(-5)" aria-label="minus 5">−</button>
+            <input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input">
+            <span class="unit">%</span>
+            <button class="step" @click="stepResist(5)" aria-label="plus 5">+</button>
+          </div>
+          <label class="field"><span>Flacher Resist</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0"></label>
+        </details>
+      </div>
+      <button class="link-btn reset-link" @click="resetAll">Alles zurücksetzen</button>
     </div>
 
     <!-- Ergebnis — EINE Anzeige: Spanne, Urteil, Krit, Faktor, DoT (Nutzerwunsch) -->
     <footer class="result" :class="[{ empty: !result }, summary.state ? 'v-' + summary.state : '']">
       <template v-if="result && result.normal">
-        <div class="res-main">
-          <div class="res-top">
+        <div class="res-grid">
+          <div class="res-left">
             <span class="res-label">Schaden</span>
+            <div class="res-val res-normal"><template v-if="result.normal.min === result.normal.max"><anim-num :v="result.normal.min" /></template><template v-else><anim-num :v="result.normal.min" /><span class="dash"> – </span><anim-num :v="result.normal.max" /></template></div>
+            <div class="res-sub">Ø <b><anim-num :v="result.normal.avg" /></b><span v-if="result.dot"> · DoT <b class="res-dot">{{ fmt(result.dot.perRound) }}×{{ result.dot.rounds }}</b></span></div>
+          </div>
+          <div class="res-right">
             <span v-if="summary.factor" class="res-factor">{{ fmtFactor(summary.factor) }}</span>
+            <span class="rline crit">Krit <b class="res-crit">{{ range(result.crit) }}</b></span>
+            <span v-if="summary.state" class="res-verdict"><i class="vdot"></i>{{ summary.text }}</span>
           </div>
-          <div class="res-val res-normal"><template v-if="result.normal.min === result.normal.max"><anim-num :v="result.normal.min" /></template><template v-else><anim-num :v="result.normal.min" /><span class="dash"> – </span><anim-num :v="result.normal.max" /></template></div>
-          <div class="res-chips">
-            <span class="rchip">Ø <b><anim-num :v="result.normal.avg" /></b></span>
-            <span class="rchip crit">Krit ×{{ String(result.crit.mult).replace('.', ',') }} <b class="res-crit">{{ range(result.crit) }}</b></span>
-            <span v-if="result.dot" class="rchip">DoT <b>{{ fmt(result.dot.perRound) }}</b>×{{ result.dot.rounds }}</span>
-          </div>
-          <div v-if="summary.state" class="res-verdict"><i class="vdot"></i>{{ summary.text }}</div>
         </div>
       </template>
       <div v-else-if="result && result.dot" class="res-main">
@@ -586,7 +591,7 @@ const App = {
         <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit <b>{{ fmt(result.dot.critPerRound) }}</b>/R</span></div>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
-      <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ausblenden' : 'Rechenweg' }}</button>
+      <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ▴' : 'Rechenweg ▾' }}</button>
       <ol v-if="result && state.showSteps" class="steps">
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
           <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>
