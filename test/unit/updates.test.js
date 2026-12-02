@@ -67,6 +67,9 @@ test('stille Prüfung: wartende Version sofort, sonst gedrosselt', async () => {
   const reg = { waiting: null, installing: null, update: async () => { calls++; } };
   assert.equal(await silentCheck(reg, { last: 1000, now: 2000 }), 'skip');
   assert.equal(calls, 0);
+  assert.equal(await silentCheck(reg, { last: 1000, now: 1000 + 60 * 1000 }), 'current');
+  calls = 0;
+  assert.equal(calls, 0);
   assert.equal(await silentCheck(reg, { last: 0 }), 'current');
   assert.equal(calls, 1);
   const bad = { waiting: null, update: async () => { throw new Error('offline'); } };

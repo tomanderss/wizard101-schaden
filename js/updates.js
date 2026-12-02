@@ -46,7 +46,7 @@ export function watchRegistration(reg, hasController, onReady) {
  * regelmäßig): 'ready' | 'current' | 'error'. Gedrosselt über `last`/`minGapMs`
  * (→ 'skip'), damit ein häufiges Hin- und Herwechseln nicht ständig prüft.
  */
-export async function silentCheck(reg, { last = 0, now = Date.now(), minGapMs = 5 * 60 * 1000, ms } = {}) {
+export async function silentCheck(reg, { last = 0, now = Date.now(), minGapMs = 50 * 1000, ms } = {}) {
   if (!reg) return 'skip';
   if (reg.waiting) return 'ready';
   if (last && now - last < minGapMs) return 'skip';
