@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.13';
-export const BUILD_HASH = '5c79035';
+export const BUILD      = '0.14';
+export const BUILD_HASH = '193b4a2';
 
 export const CHANGELOG = [
+  {
+    "version": "0.14",
+    "date": "02.12.2026",
+    "changes": [
+      "Kopfleiste wie bei Coop Number Games: App-Name, aktives Profil klein darunter, Zahnrad für die Einstellungen (Profil wird nur noch dort gewählt)",
+      "Multiplikatoren vereinfacht: nur noch „+ Verstärkung“ oder „− Schwächung“, die gängigen Werte groß, alle anderen unter „Weitere Werte“",
+      "Weniger auf einmal: Resist/Boost des Gegners eingeklappt, Ergebnis flacher und kompakter (Schaden links, Krit/Faktor/Urteil rechts)"
+    ]
+  },
   {
     "version": "0.13",
     "date": "01.12.2026",
