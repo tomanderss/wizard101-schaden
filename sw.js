@@ -1,4 +1,4 @@
-const CACHE = 'w101-schaden-v0.29';
+const CACHE = 'w101-schaden-v0.30';
 // JEDE Datei, die die App zur Laufzeit lädt, gehört hierher — sonst fehlt sie
 // offline. test/unit/precache.test.js prüft das für js/ und data/.
 const ASSETS = [

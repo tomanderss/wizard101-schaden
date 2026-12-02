@@ -1,1 +1,0 @@
-- „Flach“ heißt jetzt „absolut“; der absolute Resist ist aus dem Schnellrechner nach Einstellungen ▸ Gegner gewandert (für PvE-Gegner sind keine Werte bekannt, Standard 0)
