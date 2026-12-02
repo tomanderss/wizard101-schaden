@@ -1,2 +1,0 @@
-- Gegner-Resist/-Boost kommt jetzt aus einer Formel (eigene Schule, Gegenschule, Balance-Schwächen, Rest) für Normal und Boss — alles vorbelegt
-- Einzelne Felder lassen sich korrigieren (bleiben stehen, ↺ zurück zur Formel), Formel auch aus dem Gegner-Rang berechenbar
