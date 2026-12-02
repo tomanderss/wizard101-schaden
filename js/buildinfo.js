@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.16';
-export const BUILD_HASH = 'd056bd5';
+export const BUILD      = '0.17';
+export const BUILD_HASH = '4e94686';
 
 export const CHANGELOG = [
+  {
+    "version": "0.17",
+    "date": "02.12.2026",
+    "changes": [
+      "- Kopfzeile auf dem iPhone nicht mehr verschwommen/abgeschnitten (rückt unter der Statusleiste etwas tiefer)"
+    ]
+  },
   {
     "version": "0.16",
     "date": "02.12.2026",
