@@ -16,7 +16,7 @@ import { icon } from './icons.js';
 import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
-import { checkRegistration, watchRegistration } from './updates.js';
+import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
 import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES } from './favorites.js';
 
 const { KEYS } = Store;
@@ -210,10 +210,7 @@ function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.u
 function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
 function clearMods() { state.combat.mods = []; }
 function resetAll() { Object.assign(state.combat, defaultCombat()); flushCombat(); toast('Zurückgesetzt'); }
-function stepResist(d) {
-  const v = Math.max(0, (Number(String(state.combat.resistVal).replace(',', '.')) || 0) + d);
-  state.combat.resistVal = v ? String(v) : '';
-}
+function toggleResistMode() { state.combat.resistMode = state.combat.resistMode === 'boost' ? 'resist' : 'boost'; }
 
 function openPicker(mode, kind = null) {
   const kinds = kind === 'pos' ? POS_KINDS : kind === 'neg' ? NEG_KINDS : null;
@@ -398,6 +395,16 @@ async function checkForUpdate() {
   } catch (e) { log('sw', 'Update-Prüfung fehlgeschlagen', e); toast('Keine Verbindung — später erneut versuchen'); }
   finally { state.busy = ''; }
 }
+let lastAutoCheck = 0;
+async function autoUpdateCheck(reason) {
+  const t0 = performance.now();
+  const r = await silentCheck(swReg, { last: lastAutoCheck });
+  if (r === 'skip') return r;
+  lastAutoCheck = Date.now();
+  log('sw', 'Automatische Update-Prüfung', { reason, result: r, tookMs: Math.round(performance.now() - t0) });
+  if (r === 'ready') state.updateReady = true;
+  return r;
+}
 function restartForUpdate() {
   if (!swReg?.waiting) return location.reload();
   navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
@@ -470,8 +477,8 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      favorites, toggleFav, resetFavs, addCustomPct,
-      setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll, stepResist,
+      favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
@@ -494,37 +501,28 @@ const App = {
     </header>
 
     <div class="calc-body">
-      <!-- Angriff -->
-      <div class="block">
-        <div class="seg">
-          <button :class="{ on: state.combat.mode==='quick' }" @click="setMode('quick')">Grundschaden</button>
-          <button :class="{ on: state.combat.mode==='card' }" @click="setMode('card')">Karte</button>
+      <!-- Kampfwerte: alles Wichtige in EINER Zeile (Nutzerwunsch: ohne Scrollen) -->
+      <div class="block strip-block">
+        <div class="strip-head">
+          <div class="seg mini mode-seg">
+            <button :class="{ on: state.combat.mode==='quick' }" @click="setMode('quick')">Grundschaden</button>
+            <button :class="{ on: state.combat.mode==='card' }" @click="setMode('card')">Karte</button>
+          </div>
+          <button class="link-btn reset-link" @click="resetAll" aria-label="Alles zurücksetzen"><span v-html="ic('x', 13)"></span>Leeren</button>
         </div>
-        <template v-if="state.combat.mode==='quick'">
-          <div class="base-row" :class="{ single: !state.combat.useRange }">
-            <label class="field"><span>{{ state.combat.useRange ? 'Schaden von' : 'Grundschaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="z. B. 600" class="base-input"></label>
-            <label v-if="state.combat.useRange" class="field"><span>bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="z. B. 700" class="base-max"></label>
-          </div>
-          <div class="row-actions">
-            <span class="kind-hint">Zahl von der Karte, ohne deine Boni.</span>
-            <button class="link-btn range-toggle" @click="toggleRange">{{ state.combat.useRange ? 'Fester Wert' : 'Spanne (von–bis)' }}</button>
-          </div>
-        </template>
-        <template v-else>
-          <button class="card-btn" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
+        <template v-if="state.combat.mode==='card'">
+          <button class="card-btn slim" :class="card ? 'has s-' + school : ''" @click="openPicker('card')">
             <template v-if="card">
               <img v-if="cardImg(card)" class="card-thumb" :src="cardImg(card)" alt="">
-              <span v-else class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 22)"></span>
+              <span v-else class="school-dot" :class="'s-' + (card.school || 'any')" v-html="ic(card.school || 'any', 18)"></span>
               <span class="cb-main">
                 <span class="cb-name">{{ displayName(card) }}</span>
-                <span class="cb-sub"><span v-if="card.de && card.en && card.de!==card.en">{{ card.en }} · </span>{{ card.pips }} Pips<span v-if="card.source && card.source!=='spell'"> · {{ SOURCE_LABEL[card.source] }}</span></span>
-                <span class="cb-dmg">{{ cardSummary(card) }}</span>
+                <span class="cb-sub">{{ card.pips }} Pips · {{ cardSummary(card) }}</span>
               </span>
             </template>
-            <span v-else class="cb-empty"><span v-html="ic('search', 20)"></span>Karte suchen (deutsch oder englisch)</span>
+            <span v-else class="cb-empty"><span v-html="ic('search', 18)"></span>Karte suchen (deutsch oder englisch)</span>
           </button>
           <div v-if="needsSchool" class="chip-row school-row">
-            <span class="row-label">Schule</span>
             <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: school===s }]" @click="state.combat.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
           </div>
           <div v-if="card && card.perPip" class="pips-row">
@@ -534,14 +532,26 @@ const App = {
             <button class="step" @click="state.combat.pips++">+</button>
           </div>
         </template>
-        <button class="row-btn enchant-btn" @click="openPicker('enchant')">
-          <span>Verzauberung</span><b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b><span class="chev" v-html="ic('chevron', 16)"></span>
-        </button>
+        <div class="strip" :class="'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2)">
+          <template v-if="state.combat.mode==='quick'">
+            <label class="tile t-dmg"><span>{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="600" class="base-input" aria-label="Grundschaden"></label>
+            <label v-if="state.combat.useRange" class="tile t-dmg"><span>Bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="700" class="base-max" aria-label="Grundschaden bis"></label>
+          </template>
+          <label class="tile t-hp"><span>Gegner-HP</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="—" class="hp-input" aria-label="Leben des Gegners"></label>
+          <div class="tile t-res" :class="{ boost: state.combat.resistMode==='boost' }">
+            <button class="tile-label res-mode" @click="toggleResistMode" :aria-label="'Umschalten, jetzt ' + (state.combat.resistMode==='boost' ? 'Boost' : 'Resist')">{{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }} <i>⇄</i></button>
+            <div class="tile-in"><input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input" aria-label="Resist oder Boost in Prozent"><em>%</em></div>
+          </div>
+        </div>
+        <div class="strip-opts">
+          <button v-if="state.combat.mode==='quick'" class="opt range-toggle" :class="{ on: state.combat.useRange }" @click="toggleRange">Spanne</button>
+          <button class="opt enchant-btn" :class="{ on: !!enchant }" @click="openPicker('enchant')"><span>Verz.</span> <b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b></button>
+          <label class="opt flat-opt" :class="{ on: !!Number(state.combat.flatResist) }"><span>Flach-Resist</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0" class="flat-input" aria-label="Flacher Resist"></label>
+        </div>
       </div>
 
       <!-- Schnell-Multiplikatoren: nur Richtung + gängige Werte groß, Rest eingeklappt -->
       <div class="block">
-        <div class="block-title">Multiplikatoren <span v-if="state.combat.mods.length" class="hint">antippen = entfernen</span></div>
         <div v-if="state.combat.mods.length" class="mod-row">
           <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
             <span class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
@@ -549,7 +559,7 @@ const App = {
             <span class="mod-x" v-html="ic('x', 12)"></span>
           </button>
         </div>
-        <div class="seg polarity">
+        <div class="seg mini polarity">
           <button class="pol-plus" :class="{ on: state.combat.quickSign > 0 }" @click="state.combat.quickSign = 1">+ Verstärkung</button>
           <button class="pol-minus" :class="{ on: state.combat.quickSign < 0 }" @click="state.combat.quickSign = -1">− Schwächung</button>
         </div>
@@ -580,26 +590,6 @@ const App = {
         </details>
       </div>
 
-      <!-- Gegner: Leben sichtbar, Resist/Boost eingeklappt -->
-      <div class="block">
-        <div class="block-title">Gegner</div>
-        <label class="field compact"><input inputmode="numeric" v-model="state.combat.hp" placeholder="Leben des Gegners" class="hp-input" aria-label="Leben des Gegners"></label>
-        <details class="more resist-more">
-          <summary>Resist / Boost <b v-if="state.combat.resistVal">{{ state.combat.resistVal }} % {{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }}</b><b v-else class="muted">keiner</b></summary>
-          <div class="seg mini">
-            <button :class="{ on: state.combat.resistMode==='resist' }" @click="state.combat.resistMode='resist'">Resist</button>
-            <button :class="{ on: state.combat.resistMode==='boost' }" @click="state.combat.resistMode='boost'">Boost</button>
-          </div>
-          <div class="stepper">
-            <button class="step" @click="stepResist(-5)" aria-label="minus 5">−</button>
-            <input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input">
-            <span class="unit">%</span>
-            <button class="step" @click="stepResist(5)" aria-label="plus 5">+</button>
-          </div>
-          <label class="field"><span>Flacher Resist</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0"></label>
-        </details>
-      </div>
-      <button class="link-btn reset-link" @click="resetAll">Alles zurücksetzen</button>
     </div>
 
     <!-- Ergebnis — EINE Anzeige: Spanne, Urteil, Krit, Faktor, DoT (Nutzerwunsch) -->
@@ -890,12 +880,17 @@ const App = {
       <div v-for="e in state.whatsNew" :key="e.version" class="news-entry"><b>Version {{ e.version }}</b> <span class="muted small">{{ e.date }}</span><ul><li v-for="(c,i) in e.changes" :key="i">{{ c }}</li></ul></div>
     </div>
   </div>
-  <div v-if="state.updateReady" class="update-banner" role="status">
-    <span v-html="ic('sparkle', 18)"></span><span class="ub-text">Neue Version bereit</span>
-    <button class="btn small" @click="restartForUpdate">Neu starten</button>
-    <button class="icon-btn small" @click="state.updateReady=false" aria-label="Später" v-html="ic('x', 16)"></button>
-  </div>
-
+  <transition name="fade">
+    <div v-if="state.updateReady" class="update-bg" @click.self="state.updateReady=false">
+      <div class="update-banner" role="alertdialog" aria-label="Neue Version">
+        <span class="ub-ic" v-html="ic('sparkle', 26)"></span>
+        <b class="ub-text">Neue Version bereit</b>
+        <p class="ub-sub">Neu starten, um sie zu nutzen. Deine Eingaben bleiben erhalten.</p>
+        <button class="btn primary ub-go" @click="restartForUpdate">Neu starten</button>
+        <button class="link-btn ub-later" @click="state.updateReady=false">Später</button>
+      </div>
+    </div>
+  </transition>
   <div v-if="state.busy" class="busy"><div class="spinner"></div><p>{{ state.busy }}</p></div>
   <transition name="fade"><div v-if="state.toast" class="toast" :key="state.toastKey">{{ state.toast }}</div></transition>
 </div>`,
@@ -930,6 +925,11 @@ async function init() {
         state.updateReady = true;
         log('sw', 'Neue Version bereit');
       });
+      // Auch ohne manuelle Prüfung: beim Start, beim Zurückkehren in die App
+      // und alle 30 Minuten still nachsehen (Hinweis in der Bildschirmmitte).
+      autoUpdateCheck('start');
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoUpdateCheck('visible'); });
+      setInterval(() => autoUpdateCheck('interval'), 30 * 60 * 1000);
     } catch (e) { log('sw', 'Service Worker fehlgeschlagen', e); }
   }
 }
@@ -942,5 +942,5 @@ setTimeout(() => document.getElementById('splash')?.remove(), 500);
 init();
 
 if (/^(localhost|127\.)/.test(location.hostname)) {
-  window.__w1s = { state, result, card, attack, school, allCards, Store, checkForUpdate, setSwReg: (r) => { swReg = r; } };
+  window.__w1s = { state, result, card, attack, school, allCards, Store, checkForUpdate, autoUpdateCheck, setSwReg: (r) => { swReg = r; } };
 }

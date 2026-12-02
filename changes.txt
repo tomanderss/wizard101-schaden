@@ -1,0 +1,2 @@
+- Rechner kompakter: Schaden, Gegner-HP und Resist stehen nebeneinander, alles ohne Scrollen sichtbar
+- Update-Hinweis erscheint jetzt in der Bildschirmmitte und auch ohne manuelle Prüfung (beim Start, beim Zurückkehren, alle 30 Minuten)

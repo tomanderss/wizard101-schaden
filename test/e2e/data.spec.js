@@ -121,6 +121,24 @@ test('Update-Prüfung: wartet auf die Installation und zeigt den Hinweis', async
   await expect(page.locator('.update-banner')).toContainText('Neue Version bereit');
 });
 
+test('Update kommt auch ohne manuelle Prüfung, mittig auf dem Startbildschirm', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const reg = new EventTarget(); reg.installing = null; reg.waiting = null;
+    reg.update = async () => {
+      const w = new EventTarget(); w.state = 'installing'; reg.installing = w;
+      setTimeout(() => { reg.installing = null; reg.waiting = w; w.state = 'installed'; w.dispatchEvent(new Event('statechange')); }, 200);
+    };
+    window.__w1s.setSwReg(reg);
+  });
+  expect(await page.evaluate(() => window.__w1s.autoUpdateCheck('test'))).toBe('ready');
+  const box = await page.locator('.update-banner').boundingBox();
+  const vp = page.viewportSize();
+  expect(Math.abs(box.y + box.height / 2 - vp.height / 2)).toBeLessThan(vp.height * 0.15);
+  await page.locator('.ub-later').click();
+  await expect(page.locator('.update-banner')).toHaveCount(0);
+});
+
 test('Eigene Karte: fester Schaden ohne DoT, später bearbeiten (Spanne + DoT) und löschen', async ({ page }) => {
   await open(page, { cards: { cards: [] } });
   await openSettings(page, 'cards');

@@ -40,3 +40,15 @@ export function watchRegistration(reg, hasController, onReady) {
     w.addEventListener('statechange', () => { if (w.state === 'installed' && hasController()) onReady(); });
   });
 }
+
+/**
+ * Stille Prüfung im Hintergrund (beim Start, beim Zurückkehren in die App und
+ * regelmäßig): 'ready' | 'current' | 'error'. Gedrosselt über `last`/`minGapMs`
+ * (→ 'skip'), damit ein häufiges Hin- und Herwechseln nicht ständig prüft.
+ */
+export async function silentCheck(reg, { last = 0, now = Date.now(), minGapMs = 5 * 60 * 1000, ms } = {}) {
+  if (!reg) return 'skip';
+  if (reg.waiting) return 'ready';
+  if (last && now - last < minGapMs) return 'skip';
+  try { return await checkRegistration(reg, ms); } catch { return 'error'; }
+}
