@@ -19,3 +19,13 @@ test('Werte bereinigen', () => {
   assert.equal(cleanPct(0), null);
   assert.equal(cleanPct(1000), null);
 });
+
+test('Karten-Favoriten stehen oben, sonst gleiche Reihenfolge', async () => {
+  const { favCardsFirst, toggleFavCard } = await import('../../js/favorites.js');
+  const cards = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  assert.deepEqual(favCardsFirst(cards, ['c', 'a']).map((c) => c.id), ['a', 'c', 'b', 'd']);
+  assert.deepEqual(favCardsFirst(cards, []).map((c) => c.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(toggleFavCard(['a'], 'b'), ['a', 'b']);
+  assert.deepEqual(toggleFavCard(['a', 'b'], 'a'), ['b']);
+  assert.deepEqual(toggleFavCard(undefined, 'x'), ['x']);
+});

@@ -26,3 +26,16 @@ export function toggleFavorite(list, v) {
   const next = has ? list.filter((x) => x !== n) : [...list, n];
   return [...new Set(next)].sort((a, b) => a - b).slice(0, MAX_FAVORITES);
 }
+
+/** Karten-Favoriten (ids) zuerst, Reihenfolge sonst unverändert. */
+export function favCardsFirst(list, favIds) {
+  const set = new Set(favIds || []);
+  if (!set.size) return list.slice();
+  return [...list.filter((c) => set.has(c.id)), ...list.filter((c) => !set.has(c.id))];
+}
+
+/** Karten-Favorit an/aus; neue Liste. */
+export function toggleFavCard(ids, id) {
+  const list = Array.isArray(ids) ? ids : [];
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+}

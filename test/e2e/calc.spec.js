@@ -242,3 +242,23 @@ test('eigener Wert direkt hinzufügen', async ({ page }) => {
   await page.locator('.custom-pct .btn', { hasText: 'Hinzufügen' }).click();
   await expect(page.locator('.res-normal')).toHaveText('1.120');
 });
+
+test('Kartenauswahl: Favoriten per ★ oben, bleiben nach Neustart', async ({ page }) => {
+  await open(page);
+  await page.locator('.seg button', { hasText: 'Karte' }).click();
+  await page.locator('.card-btn').click();
+  const first = await page.locator('.pick .pick-name').first().textContent();
+  const tempest = page.locator('.pick', { hasText: 'Tempest' });
+  await tempest.locator('.pick-star').click();
+  await expect(page.locator('.sheet.picker')).toBeVisible();
+  await expect(page.locator('.pick').first()).toContainText('Tempest');
+  await expect(page.locator('.pick').first().locator('.pick-star')).toHaveClass(/on/);
+  expect(first).not.toContain('Tempest');
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
+  await page.locator('.card-btn').click();
+  await expect(page.locator('.pick').first()).toContainText('Tempest');
+  await page.locator('.pick').first().click();
+  await expect(page.locator('.cb-name')).toHaveText('Tempest');
+});
