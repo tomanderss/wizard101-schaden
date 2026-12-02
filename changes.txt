@@ -1,3 +1,0 @@
-Kopfleiste wie bei Coop Number Games: App-Name, aktives Profil klein darunter, Zahnrad für die Einstellungen (Profil wird nur noch dort gewählt)
-Multiplikatoren vereinfacht: nur noch „+ Verstärkung“ oder „− Schwächung“, die gängigen Werte groß, alle anderen unter „Weitere Werte“
-Weniger auf einmal: Resist/Boost des Gegners eingeklappt, Ergebnis flacher und kompakter (Schaden links, Krit/Faktor/Urteil rechts)
