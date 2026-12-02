@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.28';
-export const BUILD_HASH = '2558e28';
+export const BUILD      = '0.29';
+export const BUILD_HASH = 'a026ad7';
 
 export const CHANGELOG = [
+  {
+    "version": "0.29",
+    "date": "02.12.2026",
+    "changes": [
+      "- DoT-Zauber: Ergebnis zeigt die Gesamtsumme aus Initialschaden + DoT (normal und kritisch), auch ohne Gegner-HP"
+    ]
+  },
   {
     "version": "0.28",
     "date": "02.12.2026",
