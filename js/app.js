@@ -7,7 +7,7 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, summarize, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
+import { evaluate, summarize, dotVerdict, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
 import { mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
@@ -182,6 +182,7 @@ const result = computed(() => {
 });
 
 const summary = computed(() => summarize(result.value, state.combat.hp));
+const dotSummary = computed(() => dotVerdict(result.value, state.combat.hp));
 const fmtFactor = (f) => (f == null ? '' : '×' + f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 // Favoriten (★ in der Auswahl, settings.favCards) stehen immer oben — auch
@@ -583,6 +584,14 @@ function cardSummary(c) {
   const sch = Array.isArray(c.school) ? c.school.map(schoolName).join(' + ') : schoolName(c.school ?? 'any');
   return `${c.count > 1 ? c.count + ' × ' : ''}${c.pct > 0 ? '+' : ''}${c.pct} %${c.kind === 'pierce' ? ' Pierce' : ''} · ${sch}`;
 }
+/** Verweis „mit DoT“ unter dem Urteil. */
+function dotText(d) {
+  const r = `nach ${d.rounds} Runden`;
+  if (d.state === 'sure') return `Mit DoT reicht es sicher (${r})`;
+  if (d.state === 'maybe') return `Mit DoT reicht es evtl. (${r})`;
+  if (d.state === 'crit') return `Mit DoT reicht es nur mit Krit (${r})`;
+  return `Auch mit DoT fehlen ${fmt(d.missing.normal)} · Krit ${d.missing.crit ? fmt(d.missing.crit) : 'reicht'}`;
+}
 function range(r) { return !r ? '–' : r.min === r.max ? fmt(r.min) : `${fmt(r.min)} – ${fmt(r.max)}`; }
 function verdictText(v, r) {
   if (!v) return '';
@@ -628,9 +637,9 @@ const App = {
   components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
+      state, profile, card, attack, summary, dotSummary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
-      ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
+      ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
@@ -780,6 +789,7 @@ const App = {
             <span v-if="summary.missing && (summary.missing.normal.best || summary.missing.crit.best)" class="res-missing">
               fehlt <b class="miss-normal">{{ summary.missing.normal.best ? fmt(summary.missing.normal.best) : '–' }}</b> · Krit <b class="miss-crit">{{ summary.missing.crit.best ? fmt(summary.missing.crit.best) : 'reicht' }}</b>
             </span>
+            <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
           </div>
         </div>
       </template>
@@ -787,6 +797,7 @@ const App = {
         <div class="res-top"><span class="res-label">Schaden über Zeit</span></div>
         <div class="res-val"><anim-num :v="result.dot.perRound" /><span class="dash"> je Runde</span></div>
         <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit <b>{{ fmt(result.dot.critPerRound) }}</b>/R</span></div>
+        <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
       <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ▴' : 'Rechenweg ▾' }}</button>

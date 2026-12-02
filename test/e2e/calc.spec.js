@@ -419,3 +419,16 @@ test('Kartendaten: Prisma-Karte, Pierce-Karte und mehrfache Charms wirken im Rec
   await addModCard(page, 'weakness', 'deplete');
   await expect(page.locator('.mod.k-weakness')).toHaveCount(3);
 });
+
+test('DoT-Zauber: Urteil gilt für den Initialschaden, darunter „mit DoT reicht es“', async ({ page }) => {
+  await open(page);
+  await pickCard(page, 'feuerdrache'); // 240–280 + 300 über 3 Runden
+  await page.locator('.hp-input').fill('600'); // initial höchstens 280 (Krit 560) → reicht nicht
+  await expect(page.locator('.result')).toHaveClass(/v-no/);
+  await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es nur mit Krit (nach 3 Runden)');
+  await page.locator('.hp-input').fill('530'); // 240 + 300 = 540 ≥ 530
+  await expect(page.locator('.result')).not.toHaveClass(/v-sure/);
+  await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es sicher (nach 3 Runden)');
+  await page.locator('.hp-input').fill('2000');
+  await expect(page.locator('.res-dotverdict')).toContainText('Auch mit DoT fehlen');
+});

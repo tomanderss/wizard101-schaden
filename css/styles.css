@@ -516,3 +516,8 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .del-btn:active { color: var(--no); }
 .import-report { margin: 8px 0 4px; font-size: .8rem; color: var(--muted); }
 .import-report b { color: var(--ok); }
+.res-dotverdict { font-size: .74rem; text-align: right; color: var(--muted); }
+.res-dotverdict.dv-sure { color: var(--ok); }
+.res-dotverdict.dv-maybe { color: var(--maybe); }
+.res-dotverdict.dv-crit { color: var(--crit); }
+.res-dotverdict.dv-no { color: var(--no); }

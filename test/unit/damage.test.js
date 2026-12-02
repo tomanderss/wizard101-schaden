@@ -150,3 +150,21 @@ describe('Prisma', () => {
     assert.equal(finalSchool([{ kind: 'prism', from: 'fire', to: 'ice' }], 'death'), 'death');
   });
 });
+
+describe('DoT-Urteil (Initial + Schaden über Zeit)', () => {
+  test('Initial reicht nicht, mit DoT schon', async () => {
+    const { dotVerdict, summarize } = await import('../../js/damage.js');
+    const r = evaluate({ school: 'death', min: 170, max: 170, dot: { total: 780, rounds: 3 } }, {}, { hp: 900 });
+    assert.equal(summarize(r, 900).state, 'no'); // Initial 170 reicht nicht → Kachel bleibt rot
+    const d = dotVerdict(r, 900);
+    assert.equal(d.state, 'sure');
+    assert.deepEqual(d.total, { min: 950, max: 950 });
+    const d2 = dotVerdict(r, 1500);
+    assert.equal(d2.state, 'crit'); // Krit: 340 + 1.560
+    assert.equal(d2.missing.normal, 550);
+    assert.equal(dotVerdict(r, 0), null);
+    assert.equal(dotVerdict(evaluate({ school: 'death', min: 300, max: 300 }, {}, { hp: 900 }), 900), null);
+    const pure = evaluate({ school: 'death', min: 0, max: 0, dot: { total: 435, rounds: 3 } }, {}, { hp: 400 });
+    assert.equal(dotVerdict(pure, 400).state, 'sure');
+  });
+});
