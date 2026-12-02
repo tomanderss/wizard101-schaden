@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { open, pickCard, quick, addModCard, openSettings } from './helpers.js';
+import { open, pickCard, quick, addModCard, openSettings, openResist } from './helpers.js';
 
 test('Schnellrechner: Grundschaden + Multiplikatoren in 5-%-Schritten, live', async ({ page }) => {
   await open(page);
@@ -21,7 +21,6 @@ test('Schild und Schwäche ziehen ab', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000');
   await quick(page, 'shield', 50);
-  await expect(page.locator('.qv').first()).toHaveText('−5');
   await expect(page.locator('.res-normal')).toHaveText('500');
   await quick(page, 'weakness', 25);
   await expect(page.locator('.res-normal')).toHaveText('375');
@@ -30,6 +29,7 @@ test('Schild und Schwäche ziehen ab', async ({ page }) => {
 test('Boss-Boost und Resist mit 5-%-Stepper', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000');
+  await openResist(page);
   await page.locator('.seg.mini button', { hasText: 'Boost' }).click();
   for (let i = 0; i < 4; i++) await page.locator('.stepper .step').last().click();
   await expect(page.locator('.resist-input')).toHaveValue('20');
@@ -64,8 +64,9 @@ test('Karte: deutsch/englisch suchen, Schule wird festgelegt', async ({ page }) 
   await expect(page.locator('.cb-name')).toHaveText('Feuerdrache');
   await expect(page.locator('.res-normal')).toHaveText('240 – 280');
   await expect(page.locator('.res-crit')).toHaveText('480 – 560');
-  await expect(page.locator('.rchip', { hasText: 'DoT' })).toContainText('100×3');
-  await expect(page.locator('.school-row .s-ice')).toBeDisabled();
+  await expect(page.locator('.res-dot')).toHaveText('100×3');
+  await expect(page.locator('.prof-tag')).toHaveClass(/t-fire/);
+  await expect(page.locator('.school-row')).toHaveCount(0);
 });
 
 test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => {
@@ -81,6 +82,7 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await expect(page.locator('.res-normal')).toHaveText('680 – 760');
   await addModCard(page, 'blade', 'feuerklinge');
   await addModCard(page, 'trap', 'feint');
+  await openResist(page);
   await page.locator('.resist-input').fill('20');
   await expect(page.locator('.res-normal')).toHaveText(/^1\.249 – /); // 1560,6→1561, ×0,8 = 1248,8 → 1249 (kaufmännisch)
   await page.locator('.hp-input').fill('2000');
@@ -88,17 +90,21 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
 });
 
-test('Profil wechseln auf dem Startbildschirm', async ({ page }) => {
+test('Profil nur in den Einstellungen wechseln, Kopfleiste zeigt es klein', async ({ page }) => {
   await open(page);
+  await expect(page.locator('.prof-chip')).toHaveCount(0);
   await openSettings(page, 'profile');
   await page.locator('.add-profile').click();
   await page.locator('.name-input').fill('Zweitmagier');
   await page.locator('.dmg-fire').fill('50');
   await page.locator('.dmg-fire').blur();
   await page.locator('.back-btn').click();
+  await expect(page.locator('.prof-tag')).toContainText('Zweitmagier · 50 %');
   await page.locator('.base-input').fill('1000');
   await expect(page.locator('.res-normal')).toHaveText('1.500');
-  await page.locator('.prof-chip').first().click();
+  await openSettings(page, 'profile');
+  await page.locator('.prof-pick').first().click();
+  await page.locator('.back-btn').click();
   await expect(page.locator('.res-normal')).toHaveText('1.000');
 });
 
@@ -163,10 +169,16 @@ test('Grundschaden: fester Wert ist Standard, Spanne nur auf Wunsch', async ({ p
   await expect(page.locator('.res-normal')).toHaveText('500');
 });
 
-test('Erklärung zur gewählten Multiplikator-Art', async ({ page }) => {
+test('Multiplikatoren: gängige Werte groß, Rest eingeklappt, Richtung +/−', async ({ page }) => {
   await open(page);
-  await page.locator('.seg.kinds .qk-trap').click();
-  await expect(page.locator('.kind-hint').filter({ hasText: 'Gegner' }).first()).toContainText('mehr Schaden');
+  await expect(page.locator('.quick-main .qv')).toHaveText(['+25', '+30', '+35', '+40', '+70']);
+  await expect(page.locator('.quick-grid')).toBeHidden();
+  await page.locator('.pol-minus').click();
+  await expect(page.locator('.quick-main .qv').first()).toHaveText('−25');
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.quick-main .qv', { hasText: '−50' }).click();
+  await expect(page.locator('.res-normal')).toHaveText('500');
+  await expect(page.locator('.mod-pct')).toHaveText('-50 %');
 });
 
 test('EINE Ergebnisanzeige: Spanne, Ø, Krit, Faktor und Urteil zusammen', async ({ page }) => {
@@ -177,6 +189,6 @@ test('EINE Ergebnisanzeige: Spanne, Ø, Krit, Faktor und Urteil zusammen', async
   await expect(page.locator('.res-col')).toHaveCount(0);
   await expect(page.locator('.res-normal')).toHaveText('1.500');
   await expect(page.locator('.res-factor')).toHaveText('×1,50');
-  await expect(page.locator('.rchip.crit')).toContainText('3.000');
+  await expect(page.locator('.rline.crit')).toContainText('3.000');
   await expect(page.locator('.res-verdict')).toHaveText('Nur mit Krit — dann sicher');
 });

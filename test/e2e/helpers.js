@@ -33,18 +33,30 @@ export async function pickCard(page, query) {
   await page.locator('.pick').first().click();
 }
 
-/** Schnell-Multiplikator: Art wählen, Prozentwert antippen. */
+const NEG = ['shield', 'weakness'];
+/** Schnell-Multiplikator: Richtung wählen, gängige Werte direkt, sonst „Weitere Werte“. */
 export async function quick(page, kind, pct) {
-  await page.locator(`.seg.kinds .qk-${kind}`).click();
+  await page.locator(NEG.includes(kind) ? '.pol-minus' : '.pol-plus').click();
+  const main = page.locator('.quick-main .qv', { hasText: new RegExp(`^[+−]${pct}$`) });
+  if (await main.count()) { await main.click(); return; }
+  const more = page.locator('.quick-more');
+  if (!(await more.evaluate((d) => d.open))) await more.locator('summary').click();
   await page.locator('.quick-grid .qv', { hasText: new RegExp(`^[+−]${pct}$`) }).click();
 }
 
 /** Multiplikator aus den Kartendaten. */
 export async function addModCard(page, kind, query) {
-  await page.locator(`.seg.kinds .qk-${kind}`).click();
-  await page.locator('.link-btn', { hasText: 'aus Kartendaten' }).click();
+  await page.locator(NEG.includes(kind) ? '.pol-minus' : '.pol-plus').click();
+  const more = page.locator('.quick-more');
+  if (!(await more.evaluate((d) => d.open))) await more.locator('summary').click();
+  await page.locator('.from-cards').click();
   await page.locator('.picker-search input').fill(query);
   await page.locator('.pick').first().click();
+}
+
+export async function openResist(page) {
+  const d = page.locator('.resist-more');
+  if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click();
 }
 
 export async function openSettings(page, tab) {
