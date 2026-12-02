@@ -1,0 +1,1 @@
+- Kopfzeile auf dem iPhone nicht mehr verschwommen/abgeschnitten (rückt unter der Statusleiste etwas tiefer)
