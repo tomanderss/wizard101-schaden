@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.26';
-export const BUILD_HASH = '39ce00e';
+export const BUILD      = '0.27';
+export const BUILD_HASH = '5faf7f1';
 
 export const CHANGELOG = [
+  {
+    "version": "0.27",
+    "date": "02.12.2026",
+    "changes": [
+      "- DoT-Zauber: Das Urteil gilt für den Initialschaden; darunter steht, ob es mit dem Schaden über Zeit reicht (bzw. was dann noch fehlt)"
+    ]
+  },
   {
     "version": "0.26",
     "date": "02.12.2026",
