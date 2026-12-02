@@ -7,8 +7,8 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, summarize, SCHOOLS, DEFAULT_CURVE } from './damage.js';
-import { KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
+import { evaluate, summarize, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
+import { mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
 import * as Store from './storage.js';
@@ -17,7 +17,7 @@ import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
-import { enemyResist, cellValue, pairKind, setOverride, clearOverride, overrideCount, rulesFromRank, DEFAULT_RULES, sanitizeRules } from './resists.js';
+import { enemyResist, cellValue, pairKind, setOverride, clearOverride, overrideCount, DEFAULT_RULES, DEFAULT_RANK, MAX_RANK, clampRank, sanitizeRules } from './resists.js';
 import { padWanted, applyKey } from './numpad.js';
 import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES, favCardsFirst, toggleFavCard } from './favorites.js';
 
@@ -48,16 +48,16 @@ const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 
  *  Klinge/Falle/… zu unterscheiden?“: für Werte ohne Schule nicht — alles wird
  *  multipliziert, die Art ändert nur die Rundungs-Reihenfolge um 1–2 Punkte).
  *  Gängige Werte groß, der Rest eingeklappt. */
-const POS_KINDS = ['blade', 'trap', 'global', 'aura'];
+const POS_KINDS = ['blade', 'trap', 'global', 'aura', 'pierce', 'prism'];
 const NEG_KINDS = ['shield', 'weakness'];
-const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield'];
+const MOD_ORDER = ['aura', 'blade', 'weakness', 'pierce', 'global', 'targetAura', 'trap', 'shield', 'prism'];
 const STEP_LABEL = {
   base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Flacher Schaden',
   aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', targetAura: 'Aura Gegner',
-  trap: 'Falle', shield: 'Schild', flatResist: 'Flacher Resist', resist: 'Resist − Pierce',
+  trap: 'Falle', shield: 'Schild', flatResist: 'Flacher Resist', resist: 'Resist − Pierce', prism: 'Prisma',
 };
 const SOURCE_LABEL = { treasure: 'Schatzkarte', item: 'Item-Karte', pet: 'Begleiter', custom: 'Eigene' };
-const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'enchant'];
+const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'pierce', 'prism', 'enchant'];
 const SETTINGS_TABS = [{ id: 'profile', label: 'Profil' }, { id: 'enemy', label: 'Gegner' }, { id: 'cards', label: 'Karten' }, { id: 'data', label: 'Daten' }, { id: 'formula', label: 'Formel' }];
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('de-DE'));
 
@@ -67,7 +67,7 @@ function defaultCombat() {
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
     mods: [], quickSign: 1,
     hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
-    enemySchool: null, boss: false, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
+    enemySchool: null, boss: false, rank: DEFAULT_RANK, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
   };
 }
 /** Gespeicherte Auswahl laden; ältere Stände (resist als Vorzeichen-Zahl) übernehmen. */
@@ -78,6 +78,7 @@ function loadCombat() {
     c.resistMode = r < 0 ? 'boost' : 'resist'; c.resistVal = r ? String(Math.abs(r)) : '';
   }
   delete c.resist;
+  c.rank = clampRank(c.rank);
   if (c.resistManual === false && c.resistVal !== '' && !c.enemySchool && Store.load(KEYS.COMBAT, {})?.resistManual === undefined) c.resistManual = true;
   if (c.cardId && !c.mode) c.mode = 'card';
   if (c.baseMax && c.useRange === undefined) c.useRange = true;
@@ -93,6 +94,8 @@ const state = reactive({
   combat: loadCombat(),
   bundled: [], bundledMeta: null,
   imported: Store.load(KEYS.IMPORTED, null),
+  hidden: Store.load(KEYS.HIDDEN, []) || [],
+  importReport: null,
   custom: Store.load(KEYS.CUSTOM, []) || [],
   images: Store.load(KEYS.IMAGES, {}) || {},
   browse: { query: '', kind: 'damage', school: null },
@@ -105,7 +108,6 @@ const state = reactive({
   busy: '',
   updateReady: false,
   enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
-  enemyRank: 3,
   pad: null,         // eigener Ziffernblock: { label, decimal } solange ein Feld aktiv ist
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
@@ -113,7 +115,7 @@ const state = reactive({
 });
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
 
-const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom));
+const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom, state.hidden));
 const byId = computed(() => new Map(allCards.value.map((c) => [c.id, c])));
 const counts = computed(() => {
   const o = {};
@@ -131,7 +133,19 @@ const stats = computed(() => profile.value.stats[school.value] || { damage: 0, f
 const enchant = computed(() => (state.combat.enchant ? byId.value.get(state.combat.enchant) || null : null));
 const enchantList = computed(() => allCards.value.filter((c) => c.kind === 'enchant').sort((a, b) => (a.flat || 0) - (b.flat || 0)));
 /** Resist aus der Gegner-Tabelle (Boss/Normal × Gegnerschule × eigene Schule). */
-const autoResist = computed(() => enemyResist(state.settings.enemyRules, state.settings.enemyOverrides, state.combat.boss, state.combat.enemySchool, school.value));
+/** Schule, mit der der Gegner getroffen wird (nach Prismen). */
+const hitSchool = computed(() => finalSchool(state.combat.mods, school.value));
+const autoResist = computed(() => enemyResist(state.settings.enemyRules, state.settings.enemyOverrides, state.combat.boss, state.combat.enemySchool, hitSchool.value, state.combat.rank));
+// ── Prisma (Schnellknopf): wandelt die Schule in die Gegenschule (Tod → Leben …) ──
+const quickPrism = computed(() => state.combat.mods.find((m) => m.kind === 'prism' && !m.cardId) || null);
+const prismPossible = computed(() => !!PRISM_TO[school.value]);
+function togglePrism() {
+  if (quickPrism.value) { removeMod(quickPrism.value.uid); return; }
+  if (!prismPossible.value) { toast('Für ' + schoolName(school.value) + ' gibt es kein Prisma'); return; }
+  state.combat.mods.push({ uid: uid(), cardId: null, name: 'Prisma', kind: 'prism', from: null, school: 'any', side: 'target' });
+  log('app', 'Prisma gesetzt', { from: school.value, to: PRISM_TO[school.value] });
+}
+function stepRank(d) { state.combat.rank = clampRank(state.combat.rank + d); }
 const resistValue = computed(() => {
   if (!state.combat.resistManual) return autoResist.value;
   const v = Math.abs(Number(String(state.combat.resistVal).replace(',', '.')) || 0);
@@ -197,6 +211,7 @@ watch(() => state.profiles, () => Store.save(KEYS.PROFILES, state.profiles), { d
 watch(() => state.activeId, (v) => Store.save(KEYS.ACTIVE, v));
 watch(() => state.settings, () => Store.save(KEYS.SETTINGS, state.settings), { deep: true });
 watch(() => state.custom, () => Store.save(KEYS.CUSTOM, state.custom), { deep: true });
+watch(() => state.hidden, () => Store.save(KEYS.HIDDEN, state.hidden));
 watch(() => state.images, () => { if (!Store.save(KEYS.IMAGES, state.images)) toast('Speicher voll — Bild nicht gespeichert'); }, { deep: true });
 function flushCombat() { clearTimeout(combatTimer); Store.save(KEYS.COMBAT, state.combat); }
 
@@ -231,9 +246,9 @@ function addCustomPct(asFav) {
   state.customPct = '';
 }
 function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.uid !== id); }
-function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
+function modActive(m) { if (m.kind === 'prism') return !m.from || m.from === school.value; const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
 function clearMods() { state.combat.mods = []; }
-function resetAll() { Object.assign(state.combat, defaultCombat()); flushCombat(); toast('Zurückgesetzt'); }
+function resetAll() { const rank = state.combat.rank; Object.assign(state.combat, defaultCombat(), { rank }); flushCombat(); toast('Zurückgesetzt'); } // Rang bleibt (hängt am Level)
 function toggleResistMode() {
   if (!state.combat.resistManual) { state.combat.resistVal = resistShown.value; state.combat.resistManual = true; state.combat.resistMode = resistIsBoost.value ? 'boost' : 'resist'; }
   state.combat.resistMode = state.combat.resistMode === 'boost' ? 'resist' : 'boost';
@@ -297,7 +312,7 @@ function initNumpad() {
 // ── Gegner-Tabelle (Einstellungen) ──
 const PAIR_LABEL = { own: 'eigene Schule', opp: 'Gegenschule', balance: 'Balance-Schwäche', other: '' };
 const enemyRows = computed(() => SCHOOLS.map((mine) => {
-  const c = cellValue(state.settings.enemyRules, state.settings.enemyOverrides, state.enemyEdit.tier, state.enemyEdit.school, mine);
+  const c = cellValue(state.settings.enemyRules, state.settings.enemyOverrides, state.enemyEdit.tier, state.enemyEdit.school, mine, state.combat.rank);
   const kind = pairKind(state.enemyEdit.school, mine);
   return { mine, abs: Math.abs(c.value), boost: c.value < 0, manual: c.source === 'manual', formula: c.formula, kind, kindLabel: PAIR_LABEL[kind] };
 }));
@@ -312,10 +327,7 @@ function setRule(key, v) {
   r[state.enemyEdit.tier][key] = v;
   state.settings.enemyRules = sanitizeRules(r);
 }
-function applyRank() {
-  state.settings.enemyRules = rulesFromRank(state.settings.enemyRules, state.enemyRank);
-  toast(`Formel aus Rang ${state.enemyRank} übernommen`); log('app', 'Gegner-Formel aus Rang', { rank: state.enemyRank });
-}
+function setRuleMode(mode) { state.settings.enemyRules = sanitizeRules({ ...state.settings.enemyRules, mode }); log('app', 'Gegner-Formel', { mode }); }
 function resetEnemyTable() {
   state.settings.enemyRules = sanitizeRules(null); state.settings.enemyOverrides = { mob: {}, boss: {} };
   toast('Formel und Korrekturen zurückgesetzt'); log('app', 'Gegner-Tabelle zurückgesetzt');
@@ -330,15 +342,21 @@ function openPicker(mode, kind = null) {
 function closePicker() { state.picker = null; }
 function pickCard(c) { state.combat.mode = 'card'; state.combat.cardId = c.id; closePicker(); }
 function pickEnchant(c) { state.combat.enchant = c ? c.id : null; closePicker(); }
+/** Modifikator aus einer Karte — „applies two/three …“ legt ihn entsprechend oft an. */
+function modsFromCard(c) {
+  const base = { cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] };
+  if (c.kind === 'prism') Object.assign(base, { from: c.from || null, to: c.to || null, school: 'any' });
+  return Array.from({ length: Math.max(1, Math.min(5, Number(c.count) || 1)) }, () => ({ uid: uid(), ...base }));
+}
 function addModCard(c) {
-  state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
+  state.combat.mods.push(...modsFromCard(c));
   closePicker();
 }
 /** Aus der Kartenübersicht direkt in den Rechner übernehmen. */
 function useCard(c) {
   if (c.kind === 'damage') { state.combat.mode = 'card'; state.combat.cardId = c.id; }
   else if (c.kind === 'enchant') state.combat.enchant = c.id;
-  else state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
+  else state.combat.mods.push(...modsFromCard(c));
   state.screen = 'calc';
   toast(`${displayName(c)} übernommen`);
 }
@@ -465,21 +483,41 @@ async function importFile(ev) {
         fetch('./data/de-map.json').then((r) => r.json()).catch(() => ({})),
       ]);
       const { cards, skipped } = buildCards(data, de.names || [], manual);
-      const clean = cards.map(({ deGuess, ...c }) => c);
-      state.imported = { meta: { source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString(), skipped: skipped.length }, cards: clean };
-      if (!Store.save(KEYS.IMPORTED, state.imported)) toast('Speicher voll — Import gilt nur bis zum Neustart');
-      log('storage', 'Wiki-Export importiert', { cards: clean.length, skipped: skipped.length, tookMs: Math.round(performance.now() - t0) });
-      toast(`${clean.length} Karten importiert`);
+      addImported(cards.map(({ deGuess, ...c }) => c), data, skipped.length, t0);
     } else if (Array.isArray(data.cards)) {
-      state.imported = { meta: { source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString() }, cards: data.cards };
-      Store.save(KEYS.IMPORTED, state.imported);
-      log('storage', 'Kartendatei importiert', { cards: data.cards.length });
-      toast(`${data.cards.length} Karten importiert`);
+      addImported(data.cards, data, 0, t0);
     } else throw new Error('unbekanntes Dateiformat');
   } catch (e) {
     log('error', 'Import fehlgeschlagen', e);
     toast('Import fehlgeschlagen: ' + e.message);
   } finally { state.busy = ''; }
+}
+/** Neue Karten zum bisherigen Import hinzufügen — ohne Dubletten (Nutzerwunsch). */
+function addImported(incoming, data, unreadable, t0) {
+  const r = mergeImported(state.imported?.cards || [], incoming, state.hidden);
+  state.imported = { meta: { ...(state.imported?.meta || {}), source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString(), files: (state.imported?.meta?.files || 0) + 1 }, cards: r.cards };
+  if (!Store.save(KEYS.IMPORTED, state.imported)) toast('Speicher voll — Import gilt nur bis zum Neustart');
+  log('storage', 'Kartendaten importiert', { incoming: incoming.length, added: r.added, updated: r.updated, same: r.same, deletedSkipped: r.skipped, unreadable, total: r.cards.length, tookMs: Math.round(performance.now() - t0) });
+  const parts = [`${r.added} neu`];
+  if (r.updated) parts.push(`${r.updated} aktualisiert`);
+  if (r.same) parts.push(`${r.same} schon vorhanden`);
+  if (r.skipped) parts.push(`${r.skipped} von dir gelöscht`);
+  state.importReport = { ...r, cards: undefined, unreadable, total: r.cards.length };
+  toast('Import: ' + parts.join(' · '));
+}
+/** Einzelne Karte löschen — eigene, importierte und ausgelieferte. */
+function deleteCard(c) {
+  if (!confirm(`„${displayName(c)}“ löschen?`)) return;
+  if (c.custom) { state.custom = state.custom.filter((x) => x.id !== c.id); }
+  else {
+    if (state.imported?.cards) { state.imported.cards = state.imported.cards.filter((x) => x.id !== c.id); Store.save(KEYS.IMPORTED, state.imported); }
+    if (!state.hidden.includes(c.id)) state.hidden = [...state.hidden, c.id];
+  }
+  log('app', 'Karte gelöscht', { id: c.id, custom: !!c.custom });
+  toast('Gelöscht');
+}
+function restoreHidden() {
+  state.hidden = []; toast('Gelöschte Karten werden bei ausgelieferten Daten und beim nächsten Import wieder angezeigt');
 }
 function clearImported() {
   if (!confirm('Importierte Kartendaten löschen?')) return;
@@ -538,10 +576,12 @@ function cardSummary(c) {
     const parts = [];
     if (c.max) parts.push((c.min === c.max ? fmt(c.min) : `${fmt(c.min)}–${fmt(c.max)}`) + (c.perPip ? ' je Pip' : ''));
     if (c.dot) parts.push(`${fmt(c.dot.total)} über ${c.dot.rounds} Runden`);
-    return parts.join(' + ');
+    return parts.join(' + ') + (c.note ? ` · ${c.note}` : '');
   }
   if (c.kind === 'enchant') return `+${fmt(c.flat)} Schaden`;
-  return `${c.pct > 0 ? '+' : ''}${c.pct} % · ${schoolName(c.school ?? 'any')}`;
+  if (c.kind === 'prism') return `${schoolName(c.from)} → ${schoolName(c.to)}${c.aoe ? ' · alle Gegner' : ''}`;
+  const sch = Array.isArray(c.school) ? c.school.map(schoolName).join(' + ') : schoolName(c.school ?? 'any');
+  return `${c.count > 1 ? c.count + ' × ' : ''}${c.pct > 0 ? '+' : ''}${c.pct} %${c.kind === 'pierce' ? ' Pierce' : ''} · ${sch}`;
 }
 function range(r) { return !r ? '–' : r.min === r.max ? fmt(r.min) : `${fmt(r.min)} – ${fmt(r.max)}`; }
 function verdictText(v, r) {
@@ -552,6 +592,7 @@ function verdictText(v, r) {
 }
 function stepText(s) {
   const label = STEP_LABEL[s.key] || s.key;
+  if (s.key === 'prism') return { label: 'Prisma', how: `${schoolName(s.from)} → ${schoolName(s.to)}`, value: fmt(s.value) };
   const how = s.factor ? `× ${s.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}` : s.add ? `${s.add > 0 ? '+' : '−'} ${fmt(Math.abs(s.add))}` : '';
   return { label: s.name && s.name !== label ? `${label}: ${s.name}` : label, how, value: fmt(s.value) };
 }
@@ -590,11 +631,11 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
-      resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
+      resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
   },
@@ -652,7 +693,10 @@ const App = {
         </div>
         <div class="strip" :class="'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2)">
           <template v-if="state.combat.mode==='quick'">
-            <label class="tile t-dmg"><span>{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="600" class="base-input" aria-label="Grundschaden"></label>
+            <div class="tile t-dmg">
+              <div class="tile-top"><span class="tile-label">{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><button class="range-toggle" :class="{ on: state.combat.useRange }" @click="toggleRange" :aria-label="state.combat.useRange ? 'Fester Wert' : 'Spanne (von–bis)'">{{ state.combat.useRange ? '1' : '↔' }}</button></div>
+              <input inputmode="numeric" v-model="state.combat.baseMin" placeholder="600" class="base-input" aria-label="Grundschaden">
+            </div>
             <label v-if="state.combat.useRange" class="tile t-dmg"><span>Bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="700" class="base-max" aria-label="Grundschaden bis"></label>
           </template>
           <label class="tile t-hp"><span>Leben</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="—" class="hp-input" aria-label="Leben des Gegners"></label>
@@ -668,9 +712,12 @@ const App = {
           </div>
         </div>
         <div class="strip-opts">
-          <button v-if="state.combat.mode==='quick'" class="opt range-toggle" :class="{ on: state.combat.useRange }" @click="toggleRange">Spanne</button>
-          <button class="opt enchant-btn" :class="{ on: !!enchant }" @click="openPicker('enchant')"><span>Verz.</span> <b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b></button>
-          <label class="opt flat-opt" :class="{ on: !!Number(state.combat.flatResist) }"><span>Flach-Resist</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0" class="flat-input" aria-label="Flacher Resist"></label>
+          <div class="opt rank-opt" :class="{ on: !!state.combat.enemySchool }" role="group" aria-label="Gegner-Rang">
+            <button class="rk-step rank-minus" @click="stepRank(-1)" aria-label="Rang niedriger">−</button><span>Rang <b class="rank-val">{{ state.combat.rank }}</b></span><button class="rk-step rank-plus" @click="stepRank(1)" aria-label="Rang höher">+</button>
+          </div>
+          <button class="opt prism-btn" :class="{ on: !!quickPrism }" :disabled="!prismPossible && !quickPrism" @click="togglePrism"><template v-if="quickPrism">→ {{ schoolName(PRISM_TO[school]) }}</template><template v-else>Prisma</template></button>
+          <button class="opt enchant-btn" :class="{ on: !!enchant }" @click="openPicker('enchant')"><span>Verz.</span><b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b></button>
+          <label class="opt flat-opt" :class="{ on: !!Number(state.combat.flatResist) }"><span>Flach</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0" class="flat-input" aria-label="Flacher Resist"></label>
         </div>
       </div>
 
@@ -678,7 +725,8 @@ const App = {
       <div class="block">
         <div v-if="state.combat.mods.length" class="mod-row">
           <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
-            <span class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
+            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">Prisma → {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
+            <span v-else class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
             <span v-if="m.cardId" class="mod-name">{{ modLabel(m) }}</span>
             <span class="mod-x" v-html="ic('x', 12)"></span>
           </button>
@@ -729,6 +777,9 @@ const App = {
             <span v-if="summary.factor" class="res-factor">{{ fmtFactor(summary.factor) }}</span>
             <span class="rline crit">Krit <b class="res-crit">{{ range(result.crit) }}</b></span>
             <span v-if="summary.state" class="res-verdict"><i class="vdot"></i>{{ summary.text }}</span>
+            <span v-if="summary.missing && (summary.missing.normal.best || summary.missing.crit.best)" class="res-missing">
+              fehlt <b class="miss-normal">{{ summary.missing.normal.best ? fmt(summary.missing.normal.best) : '–' }}</b> · Krit <b class="miss-crit">{{ summary.missing.crit.best ? fmt(summary.missing.crit.best) : 'reicht' }}</b>
+            </span>
           </div>
         </div>
       </template>
@@ -817,6 +868,7 @@ const App = {
             <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
             <button v-if="c.custom" class="icon-btn small edit-btn" @click="editCustom(c)" aria-label="Bearbeiten" v-html="ic('edit', 16)"></button>
             <button v-else class="icon-btn small img-btn" @click="chooseImageFor(c)" :aria-label="cardImg(c) ? 'Bild ersetzen' : 'Bild hinzufügen'" v-html="ic('image', 16)"></button>
+            <button class="icon-btn small del-btn" @click="deleteCard(c)" :aria-label="displayName(c) + ' löschen'" v-html="ic('trash', 16)"></button>
           </div>
           <div v-if="!browseResults.length" class="empty">
             <p>Keine Karten in dieser Auswahl.</p>
@@ -846,6 +898,9 @@ const App = {
           <button class="btn ghost" @click="copyBookmarklet"><span v-html="ic('copy', 16)"></span> Lesezeichen kopieren</button>
           <label class="btn"><span v-html="ic('upload', 16)"></span> Datei importieren<input type="file" accept="application/json,.json" @change="importFile" hidden class="import-input"></label>
         </div>
+        <p v-if="state.importReport" class="import-report">Letzter Import: <b>{{ state.importReport.added }}</b> neu<span v-if="state.importReport.updated"> · {{ state.importReport.updated }} aktualisiert</span><span v-if="state.importReport.same"> · {{ state.importReport.same }} schon vorhanden</span><span v-if="state.importReport.skipped"> · {{ state.importReport.skipped }} von dir gelöscht</span><span v-if="state.importReport.unreadable"> · {{ state.importReport.unreadable }} nicht lesbar</span> — jetzt {{ state.importReport.total }} importierte Karten.</p>
+        <p class="kind-hint">Mehrere Exportdateien einfach nacheinander importieren: Karten, die es schon gibt, werden nicht doppelt angelegt.</p>
+        <button v-if="state.hidden.length" class="btn ghost restore-hidden" @click="restoreHidden">Gelöschte Karten wiederherstellen ({{ state.hidden.length }})</button>
         <button v-if="state.imported" class="btn ghost" @click="clearImported">Importierte Daten löschen</button>
       </div>
     </template>
@@ -889,18 +944,21 @@ const App = {
           <button :class="{ on: state.enemyEdit.tier==='mob' }" @click="state.enemyEdit.tier='mob'">Normaler Gegner</button>
           <button :class="{ on: state.enemyEdit.tier==='boss' }" @click="state.enemyEdit.tier='boss'">Boss</button>
         </div>
-        <div class="rule-grid">
+        <div class="seg mini rule-mode">
+          <button :class="{ on: state.settings.enemyRules.mode==='rank' }" @click="setRuleMode('rank')">Nach Rang</button>
+          <button :class="{ on: state.settings.enemyRules.mode==='fixed' }" @click="setRuleMode('fixed')">Feste Werte</button>
+        </div>
+        <div v-if="state.settings.enemyRules.mode==='rank'" class="rule-grid">
+          <label class="rule"><span>Je Rang über 1 <i>(Resist eigene Schule = Boost Gegenschule)</i></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].perRank" @change="setRule('perRank', $event.target.value)" class="rule-perrank"><em>%</em></span></label>
+          <p class="kind-hint">Rang {{ state.combat.rank }} → {{ Math.min(100, state.settings.enemyRules[state.enemyEdit.tier].perRank * (state.combat.rank - 1)) }} %. Balance-Gegner verteilen den Boost auf Tod, Mythos und Leben (je ein Drittel). Den Rang stellst du im Rechner ein.</p>
+        </div>
+        <div v-else class="rule-grid">
           <label class="rule"><span>Eigene Schule <b class="neg">Resist</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].own" @change="setRule('own', $event.target.value)" class="rule-own"><em>%</em></span></label>
           <label class="rule"><span>Gegenschule <b class="pos">Boost</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].opp" @change="setRule('opp', $event.target.value)" class="rule-opp"><em>%</em></span></label>
           <label class="rule"><span>Balance-Gegner: Tod/Mythos/Leben <b class="pos">Boost</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].balance" @change="setRule('balance', $event.target.value)" class="rule-bal"><em>%</em></span></label>
           <label class="rule"><span>Alle anderen <i>(+ Resist / − Boost)</i></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].other" @change="setRule('other', $event.target.value)" class="rule-other"><em>%</em></span></label>
         </div>
-        <div class="rank-row">
-          <span class="muted small">Aus Gegner-Rang berechnen (Normal 10·(Rang−1) %, Boss +20 bis 80 %)</span>
-          <span class="rank-in"><button class="step" @click="state.enemyRank=Math.max(1,state.enemyRank-1)">−</button><b>{{ state.enemyRank }}</b><button class="step" @click="state.enemyRank=Math.min(20,state.enemyRank+1)">+</button></span>
-          <button class="btn small ghost rank-apply" @click="applyRank">Übernehmen</button>
-        </div>
-        <p class="muted small">Quelle: Community-Wiki und Foren (keine offizielle Tabelle). Gegenschulen: Feuer↔Eis, Sturm↔Mythos, Leben↔Tod.</p>
+        <p class="muted small">Quelle: Foren/Community (keine offizielle Tabelle): Rang-n-Gegner und -Bosse 10 % · (n − 1); von dir bestätigt: Rang 3 → 20 %, Rang 4 → 30 %. Gegenschulen: Feuer↔Eis, Sturm↔Mythos, Leben↔Tod.</p>
       </div>
 
       <div class="block">
@@ -910,7 +968,7 @@ const App = {
           <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: state.enemyEdit.school===s }]" @click="state.enemyEdit.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
         </div>
         <div class="enemy-table">
-          <div class="et-head"><span>Dein Zauber</span><span>gegen {{ schoolName(state.enemyEdit.school) }}{{ state.enemyEdit.tier==='boss' ? '-Boss' : '' }}</span></div>
+          <div class="et-head"><span>Dein Zauber</span><span>gegen {{ schoolName(state.enemyEdit.school) }}{{ state.enemyEdit.tier==='boss' ? '-Boss' : '' }}<template v-if="state.settings.enemyRules.mode==='rank'"> · Rang {{ state.combat.rank }}</template></span></div>
           <div v-for="r in enemyRows" :key="r.mine" class="et-row" :class="['s-' + r.mine, 'k-' + r.kind, { manual: r.manual }]">
             <span class="et-school"><span v-html="ic(r.mine, 16)"></span><span class="et-name">{{ schoolName(r.mine) }}<small v-if="r.kindLabel">{{ r.kindLabel }}</small></span></span>
             <button class="et-sign" :class="{ boost: r.boost }" @click="setEnemyValue(r.mine, r.abs, !r.boost)">{{ r.boost ? 'Boost' : 'Resist' }}</button>

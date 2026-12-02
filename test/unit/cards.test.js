@@ -56,3 +56,18 @@ describe('Pips bei eigenen Karten', () => {
     assert.equal(makeCustom({ kind: 'blade', name: 'K', pct: 35, pips: 0 }).pips, 0);
   });
 });
+
+test('Import zusammenführen: keine Dubletten, Änderungen ersetzen, gelöschte bleiben weg', async () => {
+  const { mergeImported, mergeCards } = await import('../../js/cards.js');
+  const a = { id: 'Spell:Banshee', en: 'Banshee', kind: 'damage', min: 245, max: 305 };
+  const b = { id: 'Spell:Anubis', en: 'Anubis', kind: 'damage', min: 665, max: 665 };
+  let r = mergeImported([], [a, b, a]);
+  assert.deepEqual([r.cards.length, r.added, r.same], [2, 2, 0]);
+  r = mergeImported(r.cards, [a, { ...b, min: 670 }, { id: 'Spell:Poison', en: 'Poison', kind: 'damage' }]);
+  assert.deepEqual([r.cards.length, r.added, r.updated, r.same], [3, 1, 1, 1]);
+  r = mergeImported(r.cards, [{ id: 'Spell:Feint', en: 'Feint' }], ['Spell:Feint']);
+  assert.deepEqual([r.cards.length, r.skipped], [3, 1]);
+  const all = mergeCards([], r.cards, [], ['Spell:Banshee']);
+  assert.equal(all.some((c) => c.id === 'Spell:Banshee'), false);
+  assert.equal(all.every((c) => c.imported), true);
+});

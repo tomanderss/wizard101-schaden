@@ -123,7 +123,30 @@ describe('Gesamturteil (normal + kritisch in einer Anzeige)', async () => {
     assert.match(summarize(r(900), 900).text, /^Reicht zu \d+ % · mit Krit sicher$/);
     assert.deepEqual([summarize(r(1500), 1500).state, summarize(r(1500), 1500).text], ['crit', 'Nur mit Krit — dann sicher']);
     assert.match(summarize(r(1900), 1900).text, /^Nur mit Krit — zu \d+ %$/);
-    assert.equal(summarize(r(5000), 5000).text, 'Reicht nicht — fehlen 4.000 (mit Krit 3.000)');
+    assert.equal(summarize(r(5000), 5000).text, 'Reicht nicht');
+    assert.deepEqual(summarize(r(5000), 5000).missing, { normal: { best: 4000, sure: 4200 }, crit: { best: 3000, sure: 3400 } });
+    assert.deepEqual(summarize(r(1500), 1500).missing.normal, { best: 500, sure: 700 });
+    assert.equal(summarize(r(1500), 1500).missing.crit.best, 0);
     assert.equal(summarize(r(0), 0).state, null);
+  });
+});
+
+describe('Prisma', () => {
+  test('wandelt die Schule; Fallen nach dem Prisma (zuletzt gelegt) greifen noch auf die alte Schule', async () => {
+    const { finalSchool } = await import('../../js/damage.js');
+    const prism = { kind: 'prism', name: 'Prisma' };
+    const deathTrap = { kind: 'trap', pct: 40, school: 'death' };
+    const lifeTrap = { kind: 'trap', pct: 40, school: 'life' };
+    // gespielt: Lebensfalle, Prisma, Todesfalle → abgearbeitet: Todesfalle (Tod), Prisma, Lebensfalle (Leben)
+    let h = computeHit(1000, { school: 'death', mods: [lifeTrap, prism, deathTrap] });
+    assert.equal(h.normal, 1960);
+    assert.equal(h.school, 'life');
+    // Todesfalle VOR dem Prisma gelegt → nach der Umwandlung wirkungslos
+    h = computeHit(1000, { school: 'death', mods: [deathTrap, prism] });
+    assert.equal(h.normal, 1000);
+    assert.ok(h.steps.some((st) => st.key === 'prism' && st.from === 'death' && st.to === 'life'));
+    assert.equal(finalSchool([prism], 'death'), 'life');
+    assert.equal(finalSchool([prism], 'balance'), 'balance');
+    assert.equal(finalSchool([{ kind: 'prism', from: 'fire', to: 'ice' }], 'death'), 'death');
   });
 });

@@ -485,3 +485,34 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .screen.calc .result { margin-bottom: 8px; }
 .sheet.news { overflow-y: auto; overscroll-behavior: contain; }
 .changelog-btn { margin-top: 8px; width: 100%; }
+
+/* ── Rang, Prisma, Spanne in der Kachel, fehlender Schaden ── */
+.t-dmg .tile-top { display: flex; align-items: center; justify-content: space-between; height: 14px; }
+.t-dmg .tile-label { width: auto; color: var(--muted); }
+.range-toggle { flex: none; height: 20px; min-width: 24px; margin: -3px -3px 0 0; padding: 0 5px; border-radius: 7px; font-size: .74rem; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.06); }
+.range-toggle.on { color: var(--acc); background: var(--acc-soft); }
+.strip-opts { flex-wrap: nowrap; }
+.strip-opts .opt { padding: 0 8px; }
+.rank-opt { gap: 2px; padding: 0 2px !important; flex: none; }
+.rank-opt b { color: var(--text); font-variant-numeric: tabular-nums; }
+.rk-step { width: 26px; height: 28px; border-radius: 8px; font-size: 1rem; font-weight: 700; color: var(--muted); }
+.rk-step:active { background: var(--acc-soft); }
+.prism-btn { flex: none; }
+.prism-btn.on { color: color-mix(in srgb, var(--ok) 80%, var(--text)); border-color: color-mix(in srgb, var(--ok) 50%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.prism-btn:disabled { opacity: .4; }
+.flat-opt input { width: 30px; }
+.prism-pct { color: var(--ok) !important; }
+.res-missing { font-size: .74rem; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.res-missing b { color: var(--no); }
+.res-missing .miss-crit { color: var(--crit); }
+.rule-mode { margin-top: 10px; }
+.strip-opts { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 5px; }
+.strip-opts .opt { min-width: 0; font-size: .72rem; }
+.rank-opt span { font-size: .72rem; }
+.rk-step { width: 22px; }
+.enchant-btn.opt { justify-content: flex-start; gap: 4px; }
+.t-dmg .tile-label { letter-spacing: .08em; }
+.del-btn { color: var(--dim); }
+.del-btn:active { color: var(--no); }
+.import-report { margin: 8px 0 4px; font-size: .8rem; color: var(--muted); }
+.import-report b { color: var(--ok); }

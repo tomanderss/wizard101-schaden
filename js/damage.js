@@ -63,6 +63,20 @@ export function modApplies(mod, school) {
 
 const pctFactor = (pct) => 1 + (Number(pct) || 0) / 100;
 
+/** Gegenschulen für Prismen (Balance hat keine). */
+export const PRISM_TO = { fire: 'ice', ice: 'fire', storm: 'myth', myth: 'storm', life: 'death', death: 'life' };
+/** Wandelt ein Prisma diesen Treffer um? `from` leer = „passt immer“ (Schnell-Prisma). */
+export function prismConverts(m, school) {
+  if (!m || m.kind !== 'prism' || !PRISM_TO[school]) return false;
+  return !m.from || m.from === school;
+}
+/** Schule nach allen Prismen (für den Resist des Gegners). */
+export function finalSchool(mods, school) {
+  let s = school;
+  for (const m of (mods || []).slice().reverse()) if (m.kind === 'prism' && prismConverts(m, s)) s = m.to || PRISM_TO[s];
+  return s;
+}
+
 /**
  * Eine Schadensrechnung für EINEN Basiswert. Liefert Endwert + Rechenweg.
  * @param {number} base       Grundschaden der Karte (ein Wert aus der Spanne)
@@ -86,25 +100,38 @@ export function computeHit(base, ctx) {
   const flat = Number(ctx.caster?.flat) || 0;
   if (flat) push('flat', v + flat, { add: flat });
 
-  const mods = (ctx.mods || []).filter((m) => modApplies(m, school));
+  const all = ctx.mods || [];
+  const mods = all.filter((m) => modApplies(m, school));
   const byKind = (...kinds) => mods.filter((m) => kinds.includes(m.kind));
   const lastFirst = (list) => list.slice().reverse();
 
   for (const m of byKind('aura')) push('aura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   for (const m of lastFirst(byKind('blade', 'weakness'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   for (const m of byKind('global')) push('global', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  for (const m of byKind('targetAura')) push('targetAura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  for (const m of lastFirst(byKind('trap', 'shield'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  // Gegner-Seite: Fallen, Schilde und Prismen in umgekehrter Spielreihenfolge.
+  // Ein Prisma wandelt die Schule um; danach greifen nur noch Fallen/Schilde
+  // der neuen Schule (Fallen der alten Schule also NACH dem Prisma legen).
+  let cur = school;
+  for (const m of lastFirst(all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind)))) {
+    if (m.kind === 'prism') {
+      if (prismConverts(m, cur)) { const to = m.to || PRISM_TO[cur]; push('prism', v, { from: cur, to, name: m.name }); cur = to; }
+      continue;
+    }
+    if (modApplies(m, cur)) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  }
+  for (const m of all.filter((x) => x.kind === 'targetAura' && modApplies(x, cur))) push('targetAura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
 
   const fr = Number(ctx.target?.flatResist) || 0;
   if (fr) push('flatResist', Math.max(v - fr, 0), { add: -fr });
-  const inc = incomingFactor(ctx.target?.resist, ctx.caster?.pierce, c);
+  // Pierce aus Karten (z. B. Deathspear, Age of Reckoning) addiert sich zum Pierce der Ausrüstung.
+  const piercePlus = mods.filter((m) => m.kind === 'pierce').reduce((t, m) => t + (Number(m.pct) || 0), 0);
+  const inc = incomingFactor(ctx.target?.resist, (Number(ctx.caster?.pierce) || 0) + piercePlus, c);
   if (inc !== 1) push('resist', v * inc, { factor: inc });
 
   const normal = v;
   const critMult = Number(ctx.critMult ?? c.critMult ?? 2) || 2;
   const crit = rnd(normal * critMult);
-  return { normal, crit, critMult, steps };
+  return { normal, crit, critMult, steps, school: cur };
 }
 
 /** Basiswerte einer Spanne: Schritt 5, wenn beide Enden durch 5 teilbar sind
@@ -179,9 +206,13 @@ export function summarize(result, hp) {
   const c = result.hp.crit;
   const pct = (x) => Math.round(x * 100) + ' %';
   const fmt = (x) => Number(x).toLocaleString('de-DE');
-  if (n.state === 'sure') return { state: 'sure', text: 'Reicht sicher', factor };
-  if (n.state === 'maybe') return { state: 'maybe', text: 'Reicht zu ' + pct(n.chance) + (c.state === 'sure' ? ' · mit Krit sicher' : ''), factor };
-  if (c.state === 'sure') return { state: 'crit', text: 'Nur mit Krit — dann sicher', factor };
-  if (c.state === 'maybe') return { state: 'crit', text: 'Nur mit Krit — zu ' + pct(c.chance), factor };
-  return { state: 'no', text: 'Reicht nicht — fehlen ' + fmt(h - result.normal.max) + ' (mit Krit ' + fmt(h - result.crit.max) + ')', factor };
+  // Fehlender Schaden bis zum Kill — bezogen auf den höchsten Wurf (ab da gibt es
+  // überhaupt eine Chance) und auf den niedrigsten (ab da sicher).
+  const miss = (hits) => ({ best: Math.max(0, h - hits.max), sure: Math.max(0, h - hits.min) });
+  const missing = { normal: miss(result.normal), crit: miss(result.crit) };
+  if (n.state === 'sure') return { state: 'sure', text: 'Reicht sicher', factor, missing };
+  if (n.state === 'maybe') return { state: 'maybe', text: 'Reicht zu ' + pct(n.chance) + (c.state === 'sure' ? ' · mit Krit sicher' : ''), factor, missing };
+  if (c.state === 'sure') return { state: 'crit', text: 'Nur mit Krit — dann sicher', factor, missing };
+  if (c.state === 'maybe') return { state: 'crit', text: 'Nur mit Krit — zu ' + pct(c.chance), factor, missing };
+  return { state: 'no', text: 'Reicht nicht', factor, missing };
 }
