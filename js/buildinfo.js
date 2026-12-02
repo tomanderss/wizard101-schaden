@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.14';
-export const BUILD_HASH = '193b4a2';
+export const BUILD      = '0.15';
+export const BUILD_HASH = '33b990d';
 
 export const CHANGELOG = [
+  {
+    "version": "0.15",
+    "date": "02.12.2026",
+    "changes": [
+      "- Schnellrechner: Favoriten für Verstärkung und Schwächung festlegen (★), eigene Werte eingeben"
+    ]
+  },
   {
     "version": "0.14",
     "date": "02.12.2026",
