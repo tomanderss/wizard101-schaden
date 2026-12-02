@@ -48,16 +48,16 @@ const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 
  *  Klinge/Falle/… zu unterscheiden?“: für Werte ohne Schule nicht — alles wird
  *  multipliziert, die Art ändert nur die Rundungs-Reihenfolge um 1–2 Punkte).
  *  Gängige Werte groß, der Rest eingeklappt. */
-const POS_KINDS = ['blade', 'trap', 'global', 'aura'];
+const POS_KINDS = ['blade', 'trap', 'global', 'aura', 'pierce', 'prism'];
 const NEG_KINDS = ['shield', 'weakness'];
-const MOD_ORDER = ['aura', 'blade', 'weakness', 'global', 'targetAura', 'trap', 'shield', 'prism'];
+const MOD_ORDER = ['aura', 'blade', 'weakness', 'pierce', 'global', 'targetAura', 'trap', 'shield', 'prism'];
 const STEP_LABEL = {
   base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Flacher Schaden',
   aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', targetAura: 'Aura Gegner',
   trap: 'Falle', shield: 'Schild', flatResist: 'Flacher Resist', resist: 'Resist − Pierce', prism: 'Prisma',
 };
 const SOURCE_LABEL = { treasure: 'Schatzkarte', item: 'Item-Karte', pet: 'Begleiter', custom: 'Eigene' };
-const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'enchant'];
+const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'pierce', 'prism', 'enchant'];
 const SETTINGS_TABS = [{ id: 'profile', label: 'Profil' }, { id: 'enemy', label: 'Gegner' }, { id: 'cards', label: 'Karten' }, { id: 'data', label: 'Daten' }, { id: 'formula', label: 'Formel' }];
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('de-DE'));
 
@@ -342,15 +342,21 @@ function openPicker(mode, kind = null) {
 function closePicker() { state.picker = null; }
 function pickCard(c) { state.combat.mode = 'card'; state.combat.cardId = c.id; closePicker(); }
 function pickEnchant(c) { state.combat.enchant = c ? c.id : null; closePicker(); }
+/** Modifikator aus einer Karte — „applies two/three …“ legt ihn entsprechend oft an. */
+function modsFromCard(c) {
+  const base = { cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] };
+  if (c.kind === 'prism') Object.assign(base, { from: c.from || null, to: c.to || null, school: 'any' });
+  return Array.from({ length: Math.max(1, Math.min(5, Number(c.count) || 1)) }, () => ({ uid: uid(), ...base }));
+}
 function addModCard(c) {
-  state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
+  state.combat.mods.push(...modsFromCard(c));
   closePicker();
 }
 /** Aus der Kartenübersicht direkt in den Rechner übernehmen. */
 function useCard(c) {
   if (c.kind === 'damage') { state.combat.mode = 'card'; state.combat.cardId = c.id; }
   else if (c.kind === 'enchant') state.combat.enchant = c.id;
-  else state.combat.mods.push({ uid: uid(), cardId: c.id, name: displayName(c), kind: c.kind, pct: c.pct, school: c.school ?? 'any', side: MOD_SIDE[c.kind] });
+  else state.combat.mods.push(...modsFromCard(c));
   state.screen = 'calc';
   toast(`${displayName(c)} übernommen`);
 }
@@ -570,10 +576,12 @@ function cardSummary(c) {
     const parts = [];
     if (c.max) parts.push((c.min === c.max ? fmt(c.min) : `${fmt(c.min)}–${fmt(c.max)}`) + (c.perPip ? ' je Pip' : ''));
     if (c.dot) parts.push(`${fmt(c.dot.total)} über ${c.dot.rounds} Runden`);
-    return parts.join(' + ');
+    return parts.join(' + ') + (c.note ? ` · ${c.note}` : '');
   }
   if (c.kind === 'enchant') return `+${fmt(c.flat)} Schaden`;
-  return `${c.pct > 0 ? '+' : ''}${c.pct} % · ${schoolName(c.school ?? 'any')}`;
+  if (c.kind === 'prism') return `${schoolName(c.from)} → ${schoolName(c.to)}${c.aoe ? ' · alle Gegner' : ''}`;
+  const sch = Array.isArray(c.school) ? c.school.map(schoolName).join(' + ') : schoolName(c.school ?? 'any');
+  return `${c.count > 1 ? c.count + ' × ' : ''}${c.pct > 0 ? '+' : ''}${c.pct} %${c.kind === 'pierce' ? ' Pierce' : ''} · ${sch}`;
 }
 function range(r) { return !r ? '–' : r.min === r.max ? fmt(r.min) : `${fmt(r.min)} – ${fmt(r.max)}`; }
 function verdictText(v, r) {
@@ -717,7 +725,7 @@ const App = {
       <div class="block">
         <div v-if="state.combat.mods.length" class="mod-row">
           <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
-            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">Prisma → {{ schoolName(PRISM_TO[school] || school) }}</span>
+            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">Prisma → {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
             <span v-else class="mod-pct">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
             <span v-if="m.cardId" class="mod-name">{{ modLabel(m) }}</span>
             <span class="mod-x" v-html="ic('x', 12)"></span>

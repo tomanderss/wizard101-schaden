@@ -126,20 +126,32 @@ const toNum = (x) => Number(String(x).replace(/,/g, ''));
  *   „Applies a +70% Damage Ward on target and a +30% Damage Ward on caster“ (Feint).
  * Nur der ERSTE Effekt zählt; Heilung, Pierce und Krit sind kein Schadensfaktor.
  */
+const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
+
 export function parseModifier(desc) {
   const SN = SCHOOL_RE.replace('(', '(?:');
-  const re = new RegExp(`([+-])\\s*(\\d+)%\\s+((?:${SN}(?:\\s*(?:,|and)\\s*${SN})*\\s+)?)(Damage\\s+)?(Blades?|Traps?|Shields?|Weakness(?:es)?|Wards?|Charms?|Globals?|Auras?)\\b`, 'i');
+  // Prisma: „Applies a Death to Life Damage Prism Ward“
+  const pr = new RegExp(`${SCHOOL_RE}\\s+to\\s+${SCHOOL_RE}\\s+Damage\\s+Prism`, 'i').exec(desc);
+  if (pr) return { kind: 'prism', from: schoolKey(pr[1]), to: schoolKey(pr[2]), school: 'any', ...(/all enemies/i.test(desc) ? { aoe: true } : {}) };
+  // Pierce: „+30% Death Armor Piercing Charm“ / „… Armor Piercing and +20% … Critical Chance Global“
+  const pi = new RegExp(`\\+\\s*(\\d+)%\\s+((?:${SN}(?:\\s*(?:,|and)\\s*${SN})*\\s+)?)Armor\\s+Piercing`, 'i').exec(desc);
+  if (pi) {
+    const schools = (pi[2] || '').match(new RegExp(SCHOOL_RE, 'gi')) || [];
+    return { kind: 'pierce', pct: Number(pi[1]), school: !schools.length ? 'any' : schools.length === 1 ? schoolKey(schools[0]) : schools.map(schoolKey) };
+  }
+  const re = new RegExp(`(?:\\b(a|an|one|two|three|four|five)\\s+)?([+-])\\s*(\\d+)%\\s+(?:outgoing\\s+|incoming\\s+)?((?:${SN}(?:\\s*(?:,|and)\\s*${SN})*\\s+)?)(Damage\\s+(?:or\\s+Steal\\s+)?)?(Blades?|Traps?|Shields?|Weakness(?:es)?|Wards?|Charms?|Globals?|Auras?)\\b`, 'i');
   const m = re.exec(desc);
   if (!m) return null;
   const between = desc.slice(m.index, m.index + m[0].length);
   if (/healing|heal|armor piercing|critical|accuracy|pierce|stun|absorb/i.test(between)) return null;
-  const val = (m[1] === '-' ? -1 : 1) * Number(m[2]);
-  const schools = (m[3] || '').match(new RegExp(SCHOOL_RE, 'gi')) || [];
+  const val = (m[2] === '-' ? -1 : 1) * Number(m[3]);
+  const schools = (m[4] || '').match(new RegExp(SCHOOL_RE, 'gi')) || [];
   const school = !schools.length ? 'any' : schools.length === 1 ? schoolKey(schools[0]) : schools.map(schoolKey);
-  const word = m[5].toLowerCase();
+  const word = m[6].toLowerCase();
+  const incoming = /incoming/i.test(between);
   let kind;
   if (word.startsWith('global')) kind = 'global';
-  else if (word.startsWith('aura')) kind = 'aura';
+  else if (word.startsWith('aura')) kind = incoming ? 'targetAura' : 'aura';
   else if (word.startsWith('blade')) kind = 'blade';
   else if (word.startsWith('trap')) kind = 'trap';
   else if (word.startsWith('shield')) kind = 'shield';
@@ -150,7 +162,10 @@ export function parseModifier(desc) {
   if (kind === 'shield' && val > 0) kind = 'trap';
   if (kind === 'blade' && val < 0) kind = 'weakness';
   if (kind === 'weakness' && val > 0) kind = 'blade';
-  return { kind, pct: val, school };
+  const out = { kind, pct: val, school };
+  const count = COUNT[(m[1] || '').toLowerCase()];
+  if (count > 1) out.count = count;
+  return out;
 }
 
 /** Kompaktes Feldformat des Exports (Infobox: School, Pip Cost, Type, Description). */
@@ -179,16 +194,32 @@ export function parsePage(page) {
 
   // ── Schaden (erster Treffer zählt; „Drain“ erlaubt; Tausenderpunkte) ──
   const S = `${SCHOOL_RE}\\s+(?:Drain\\s+)?Damage`;
-  const perPip = new RegExp(`${NUM}\\s*${S}\\s+per\\s+Pip`, 'i').exec(desc);
-  const direct = new RegExp(`Deals?\\s+${NUM}(?:\\s*-\\s*${NUM})?\\s+${S}(?!\\s+over)`, 'i').exec(desc);
-  const dot = new RegExp(`${NUM}\\s+${S}\\s+over\\s+(\\d+)\\s+Rounds?`, 'i').exec(desc);
+  // Schaden, den der Zaubernde selbst nimmt („… Damage to caster“), ist kein Angriff.
+  const selfHit = new RegExp(`Deals?\\s+${NUM}\\s+(?:${SCHOOL_RE.replace('(', '(?:')}\\s+)?(?:max\\s+Health\\s+)?Damage\\s+to\\s+caster`, 'i').exec(desc);
+  const descDmg = selfHit ? desc.replace(selfHit[0], '') : desc;
+  const perPip = new RegExp(`${NUM}\\s*${S}\\s+per\\s+Pip`, 'i').exec(descDmg);
+  const direct = new RegExp(`Deals?\\s+${NUM}(?:\\s*-\\s*${NUM})?\\s+${S}(?!\\s+over)`, 'i').exec(descDmg);
+  const dot = new RegExp(`${NUM}\\s+${S}\\s+over\\s+(\\d+)\\s+Rounds?`, 'i').exec(descDmg);
   if (perPip || direct || dot) {
     const out = { ...card, kind: 'damage', min: 0, max: 0, desc };
     if (perPip) { out.min = out.max = toNum(perPip[1]); out.perPip = true; out.school = schoolKey(perPip[2]) || school; }
     else if (direct) { out.min = toNum(direct[1]); out.max = toNum(direct[2] || direct[1]); out.school = schoolKey(direct[3]) || school; }
-    if (dot && (!direct || dot.index !== direct.index)) { out.dot = { total: toNum(dot[1]), rounds: Number(dot[3]) }; if (!out.school) out.school = schoolKey(dot[2]); }
+    if (dot && (!direct || dot.index !== direct.index)) { out.dot = { total: toNum(dot[1]), rounds: Number(dot[3]) }; if (!direct && !perPip) out.school = schoolKey(dot[2]) || school; }
     if (/all enemies/i.test(desc)) out.aoe = true;
     if (/Drain\s+Damage/i.test(desc)) out.drain = true;
+    // Hinweise auf das, was die App (noch) nicht mitrechnet — ehrlich anzeigen statt raten.
+    const notes = [];
+    const parts = descDmg.match(new RegExp(`${NUM}\\s+${S}`, 'gi')) || [];
+    const partSchools = new Set(parts.map((p) => schoolKey((p.match(new RegExp(SCHOOL_RE, 'i')) || [])[1])));
+    if (partSchools.size > 1) notes.push('mehrere Schulen – nur der erste Teil wird gerechnet');
+    const after = /Damage\s+after\s+(\d+)\s+Rounds?/i.exec(descDmg);
+    if (after) notes.push(`wirkt erst nach ${after[1]} Runden`);
+    const alt = new RegExp(`\\bor\\s+[^.]*?to\\s+deal\\s+${NUM}\\s+${S}`, 'i').exec(descDmg);
+    if (alt) { out.alt = toNum(alt[1]); notes.push(`oder ${toNum(alt[1]).toLocaleString('de-DE')} unter Bedingung`); }
+    const per = new RegExp(`additional\\s+${NUM}\\s+${S}\\s+per`, 'i').exec(descDmg);
+    if (per) notes.push(`+${toNum(per[1]).toLocaleString('de-DE')} je entferntem Effekt`);
+    if (/split among/i.test(descDmg)) notes.push('wird auf die Ziele aufgeteilt');
+    if (notes.length) out.note = notes.join(' · ');
     if (!out.school) return { skip: 'Schule unklar', title };
     return out;
   }

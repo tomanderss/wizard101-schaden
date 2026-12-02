@@ -123,7 +123,9 @@ export function computeHit(base, ctx) {
 
   const fr = Number(ctx.target?.flatResist) || 0;
   if (fr) push('flatResist', Math.max(v - fr, 0), { add: -fr });
-  const inc = incomingFactor(ctx.target?.resist, ctx.caster?.pierce, c);
+  // Pierce aus Karten (z. B. Deathspear, Age of Reckoning) addiert sich zum Pierce der Ausrüstung.
+  const piercePlus = mods.filter((m) => m.kind === 'pierce').reduce((t, m) => t + (Number(m.pct) || 0), 0);
+  const inc = incomingFactor(ctx.target?.resist, (Number(ctx.caster?.pierce) || 0) + piercePlus, c);
   if (inc !== 1) push('resist', v * inc, { factor: inc });
 
   const normal = v;

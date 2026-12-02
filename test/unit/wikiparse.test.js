@@ -132,10 +132,26 @@ describe('Echte Wiki-Beschreibungen (Auszug 01.12.2026)', () => {
     assert.deepEqual(parseModifier('Applies a +70% Damage Ward on target and a +30% Damage Ward on caster'), { kind: 'trap', pct: 70, school: 'any' });
     assert.deepEqual(parseModifier('Removes up to two helpful Charms from target to apply a +30% Death Damage Charm on caster per Charm removed'), { kind: 'blade', pct: 30, school: 'death' });
   });
-  test('kein Schadensfaktor: Heilung, Pierce, Krit, Pacify, Prism', () => {
-    for (const d of ['Applies a -65% Healing Charm', 'Applies a -50% outgoing Healing Global', 'Applies a +30% Death Armor Piercing Charm', 'Applies a +20% Death Armor Piercing and +20% Death Critical Chance Global', 'Pacifies caster for 1 Round', 'Applies a Death to Life Damage Prism Ward on all enemies']) {
+  test('kein Schadensfaktor: Heilung, Pacify, Pips, Dispel, Schaden an sich selbst', () => {
+    for (const d of ['Applies a -65% Healing Charm', 'Applies a -50% outgoing Healing Global', 'Pacifies caster for 1 Round', 'Deals 5% max Health Damage to caster to give 3 Pips to caster', 'Applies a Death Dispel Charm', 'Deals 250 Moon Damage to caster and restores 700 Health to target']) {
       assert.ok(card(d).skip, d);
     }
+  });
+  test('aus dem echten Tod-Export (02.12.2026): Prisma, Pierce, Amplify, „or Steal“, mehrfache Charms, Selbstschaden', () => {
+    assert.deepEqual(parseModifier('Applies a Death to Life Damage Prism Ward'), { kind: 'prism', from: 'death', to: 'life', school: 'any' });
+    assert.equal(parseModifier('Applies a Death to Life Damage Prism Ward on all enemies').aoe, true);
+    assert.deepEqual(parseModifier('Applies a +30% Death Armor Piercing Charm'), { kind: 'pierce', pct: 30, school: 'death' });
+    assert.deepEqual(parseModifier('Applies a +20% Death Armor Piercing and +20% Death Critical Chance Global'), { kind: 'pierce', pct: 20, school: 'death' });
+    assert.deepEqual(parseModifier('Applies a +30% outgoing Life and Death Damage Aura for 4 Rounds'), { kind: 'aura', pct: 30, school: ['life', 'death'] });
+    assert.deepEqual(parseModifier('Applies a +35% Death Damage or Steal Charm'), { kind: 'blade', pct: 35, school: 'death' });
+    assert.deepEqual(parseModifier('Applies three -15% Damage Charms'), { kind: 'weakness', pct: -15, school: 'any', count: 3 });
+    assert.deepEqual(parseModifier('Deals 5% max Health Damage to caster to apply two +35% Damage Charms on target'), { kind: 'blade', pct: 35, school: 'any', count: 2 });
+    const juju = card('Deals 300 Death Damage to caster and applies a -90% Damage Charm on target');
+    assert.equal(juju.kind, 'weakness');
+    const ash = card('Deals 375 Death Damage over 4 Rounds and 375 Fire Damage over 4 Rounds');
+    assert.equal(ash.school, 'death'); assert.match(ash.note, /mehrere Schulen/);
+    const oni = card('Deals 900 Death Damage or removes four helpful Wards from caster to deal 1,680 Death Damage');
+    assert.deepEqual([oni.min, oni.alt], [900, 1680]);
   });
   test('Dubletten mit anderer Groß-/Kleinschreibung zählen einmal', () => {
     const p = (t) => ({ title: t, format: 'fields', school: 'Fire', pips: '3', description: 'Deals 410 Fire Damage' });

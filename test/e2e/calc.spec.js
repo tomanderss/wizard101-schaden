@@ -399,3 +399,23 @@ test('Ziffernblock „Auto“ bleibt auf dem iPhone aus', async ({ page }) => {
   await page.locator('.hp-input').click();
   await expect(page.locator('.numpad')).toHaveCount(0);
 });
+
+test('Kartendaten: Prisma-Karte, Pierce-Karte und mehrfache Charms wirken im Rechner', async ({ page }) => {
+  await open(page, { cards: { cards: [
+    { id: 'Spell:Test Bolt', en: 'Test Bolt', kind: 'damage', school: 'death', pips: 4, min: 1000, max: 1000, source: 'spell' },
+    { id: 'Spell:Deathspear', en: 'Deathspear', kind: 'pierce', school: 'death', pct: 30, source: 'spell' },
+    { id: 'Spell:Death Prism', en: 'Death Prism', kind: 'prism', from: 'death', to: 'life', school: 'any', source: 'spell' },
+    { id: 'Spell:Deplete Strength', en: 'Deplete Strength', kind: 'weakness', school: 'any', pct: -15, count: 3, source: 'spell' },
+  ] } });
+  await pickCard(page, 'test bolt');
+  await page.locator('.enemy-chip.s-death').click();
+  await page.locator('.rank-plus').click(); // Rang 4 → 30 % Resist
+  await expect(page.locator('.res-normal')).toHaveText('700');
+  await addModCard(page, 'blade', 'deathspear');
+  await expect(page.locator('.res-normal')).toHaveText('1.000'); // Pierce 30 hebt Resist 30 auf
+  await addModCard(page, 'blade', 'death prism');
+  await expect(page.locator('.boost-input')).toHaveValue('30');
+  await expect(page.locator('.res-normal')).toHaveText('1.300');
+  await addModCard(page, 'weakness', 'deplete');
+  await expect(page.locator('.mod.k-weakness')).toHaveCount(3);
+});

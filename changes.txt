@@ -6,3 +6,4 @@
 - Spanne-Umschalter sitzt jetzt direkt in der Schaden-Kachel (↔)
 - Import: mehrere Exportdateien nacheinander, ohne Dubletten (neu/aktualisiert/schon vorhanden wird angezeigt)
 - Jede Karte einzeln löschbar (auch importierte); gelöschte kommen beim erneuten Import nicht zurück, „Gelöschte wiederherstellen“
+- Kartendaten verstehen mehr: Prismen, Pierce-Karten (z. B. Deathspear), Amplify-Auren, „Deathblade“, mehrfache Charms (z. B. dreimal −15 %), Selbstschaden; Hinweise bei Mehrschul-, Verzögerungs- und Bedingungsschaden
