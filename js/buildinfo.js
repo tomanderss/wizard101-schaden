@@ -1,8 +1,21 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.25';
-export const BUILD_HASH = '3a53c8a';
+export const BUILD      = '0.26';
+export const BUILD_HASH = '39ce00e';
 
 export const CHANGELOG = [
+  {
+    "version": "0.26",
+    "date": "02.12.2026",
+    "changes": [
+      "- Gegner-Rang im Rechner: Resist/Boost jetzt nach Rang (10 % je Rang über 1, auch Bosse — Rang 3 = 20 %, Rang 4 = 30 %); feste Werte weiter umschaltbar",
+      "- Prisma-Knopf: wandelt den Zauber in die Gegenschule (z. B. Tod → Leben), Resist/Boost und Fallen rechnen mit der neuen Schule",
+      "- Ergebnis zeigt, wie viel Schaden fehlt — normal und kritisch",
+      "- Spanne-Umschalter sitzt jetzt direkt in der Schaden-Kachel (↔)",
+      "- Import: mehrere Exportdateien nacheinander, ohne Dubletten (neu/aktualisiert/schon vorhanden wird angezeigt)",
+      "- Jede Karte einzeln löschbar (auch importierte); gelöschte kommen beim erneuten Import nicht zurück, „Gelöschte wiederherstellen“",
+      "- Kartendaten verstehen mehr: Prismen, Pierce-Karten (z. B. Deathspear), Amplify-Auren, „Deathblade“, mehrfache Charms (z. B. dreimal −15 %), Selbstschaden; Hinweise bei Mehrschul-, Verzögerungs- und Bedingungsschaden"
+    ]
+  },
   {
     "version": "0.25",
     "date": "02.12.2026",
