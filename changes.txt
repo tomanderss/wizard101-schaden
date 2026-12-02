@@ -1,1 +1,0 @@
-- Gegner-Leben wieder per Eintippen (Drehrad entfernt)

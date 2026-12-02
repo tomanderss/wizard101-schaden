@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.23';
-export const BUILD_HASH = 'c430af0';
+export const BUILD      = '0.24';
+export const BUILD_HASH = '3ec74a5';
 
 export const CHANGELOG = [
+  {
+    "version": "0.24",
+    "date": "02.12.2026",
+    "changes": [
+      "- Gegner-Leben wieder per Eintippen (Drehrad entfernt)"
+    ]
+  },
   {
     "version": "0.23",
     "date": "02.12.2026",
