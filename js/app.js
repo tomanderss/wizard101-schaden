@@ -8,7 +8,7 @@
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
 import { evaluate, summarize, dotVerdict, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
-import { mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
+import { withGerman, mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
 import * as Store from './storage.js';
@@ -95,6 +95,8 @@ const state = reactive({
   bundled: [], bundledMeta: null,
   imported: Store.load(KEYS.IMPORTED, null),
   hidden: Store.load(KEYS.HIDDEN, []) || [],
+  deNames: Store.load(KEYS.DE_NAMES, {}) || {},
+  deAuto: { wiki: {}, auto: {} },
   importReport: null,
   custom: Store.load(KEYS.CUSTOM, []) || [],
   images: Store.load(KEYS.IMAGES, {}) || {},
@@ -115,7 +117,7 @@ const state = reactive({
 });
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
 
-const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom, state.hidden));
+const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom, state.hidden).map((c) => withGerman(c, state.deNames, state.deAuto)));
 const byId = computed(() => new Map(allCards.value.map((c) => [c.id, c])));
 const counts = computed(() => {
   const o = {};
@@ -213,6 +215,7 @@ watch(() => state.activeId, (v) => Store.save(KEYS.ACTIVE, v));
 watch(() => state.settings, () => Store.save(KEYS.SETTINGS, state.settings), { deep: true });
 watch(() => state.custom, () => Store.save(KEYS.CUSTOM, state.custom), { deep: true });
 watch(() => state.hidden, () => Store.save(KEYS.HIDDEN, state.hidden));
+watch(() => state.deNames, () => Store.save(KEYS.DE_NAMES, state.deNames), { deep: true });
 watch(() => state.images, () => { if (!Store.save(KEYS.IMAGES, state.images)) toast('Speicher voll — Bild nicht gespeichert'); }, { deep: true });
 function flushCombat() { clearTimeout(combatTimer); Store.save(KEYS.COMBAT, state.combat); }
 
@@ -517,6 +520,16 @@ function deleteCard(c) {
   log('app', 'Karte gelöscht', { id: c.id, custom: !!c.custom });
   toast('Gelöscht');
 }
+/** Deutschen Namen einer Karte korrigieren (leer = zurück auf automatisch). */
+function renameCard(c) {
+  const v = prompt(`Deutscher Name für „${c.en}“ (leer = automatisch):`, c.de || '');
+  if (v === null) return;
+  const name = v.trim();
+  const next = { ...state.deNames };
+  if (name) next[c.id] = name; else delete next[c.id];
+  state.deNames = next;
+  log('app', 'Kartenname korrigiert', { id: c.id, reset: !name });
+}
 function restoreHidden() {
   state.hidden = []; toast('Gelöschte Karten werden bei ausgelieferten Daten und beim nächsten Import wieder angezeigt');
 }
@@ -644,7 +657,7 @@ const App = {
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
-      resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, copyBookmarklet, exportLogToFile,
+      resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, renameCard, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
   },
@@ -873,12 +886,13 @@ const App = {
             <img v-if="cardImg(c)" class="card-thumb sm" :src="cardImg(c)" alt="">
             <span v-else class="school-dot" :class="'s-' + (c.school || 'any')" v-html="ic(c.school || 'any', 18)"></span>
             <span class="pick-main">
-              <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small></span>
+              <span class="pick-name">{{ displayName(c) }}<small v-if="c.source && c.source!=='spell'" class="badge">{{ SOURCE_LABEL[c.source] }}</small><small v-if="c.deSource==='auto'" class="badge auto-badge" title="automatisch übersetzt">übersetzt</small></span>
               <span class="pick-sub"><span v-if="c.de && c.en && c.de!==c.en">{{ c.en }} · </span><span v-if="c.kind==='damage'">{{ c.pips }} Pips · </span>{{ cardSummary(c) }}</span>
             </span>
             <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
             <button v-if="c.custom" class="icon-btn small edit-btn" @click="editCustom(c)" aria-label="Bearbeiten" v-html="ic('edit', 16)"></button>
-            <button v-else class="icon-btn small img-btn" @click="chooseImageFor(c)" :aria-label="cardImg(c) ? 'Bild ersetzen' : 'Bild hinzufügen'" v-html="ic('image', 16)"></button>
+            <button v-if="!c.custom" class="icon-btn small rename-btn" @click="renameCard(c)" :aria-label="'Deutschen Namen für ' + c.en + ' ändern'" v-html="ic('edit', 16)"></button>
+            <button v-if="!c.custom" class="icon-btn small img-btn" @click="chooseImageFor(c)" :aria-label="cardImg(c) ? 'Bild ersetzen' : 'Bild hinzufügen'" v-html="ic('image', 16)"></button>
             <button class="icon-btn small del-btn" @click="deleteCard(c)" :aria-label="displayName(c) + ' löschen'" v-html="ic('trash', 16)"></button>
           </div>
           <div v-if="!browseResults.length" class="empty">
@@ -1173,6 +1187,7 @@ async function init() {
   // Standardwerte (Profil, aktives Profil, Formel) enthält.
   Store.save(KEYS.PROFILES, state.profiles); Store.save(KEYS.ACTIVE, state.activeId); Store.save(KEYS.SETTINGS, state.settings);
   log('app', 'Start', { build: BUILD, standalone: matchMedia('(display-mode: standalone)').matches });
+  fetch('./data/de-auto.json').then((r) => r.json()).then((d) => { state.deAuto = { wiki: d.wiki || {}, auto: d.auto || {} }; }).catch((e) => log('app', 'Deutsche Namen nicht geladen', e));
   const { cards, meta } = await fetchBundled();
   state.bundled = cards; state.bundledMeta = meta; state.ready = true;
   log('app', 'Kartendaten geladen', { bundled: cards.length, imported: state.imported?.cards?.length || 0, tookMs: Math.round(performance.now() - t0) });

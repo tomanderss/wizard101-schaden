@@ -71,3 +71,14 @@ test('Import zusammenführen: keine Dubletten, Änderungen ersetzen, gelöschte 
   assert.equal(all.some((c) => c.id === 'Spell:Banshee'), false);
   assert.equal(all.every((c) => c.imported), true);
 });
+
+test('Deutsche Namen: Korrektur > Zuordnung > Wiki > automatisch > englisch', async () => {
+  const { withGerman } = await import('../../js/cards.js');
+  const auto = { wiki: { Banshee: 'Klagegeist' }, auto: { Mortality: 'Sterblichkeit' } };
+  assert.equal(withGerman({ id: 'Spell:Banshee', en: 'Banshee' }, {}, auto).de, 'Klagegeist');
+  assert.equal(withGerman({ id: 'Spell:Mortality', en: 'Mortality' }, {}, auto).deSource, 'auto');
+  assert.equal(withGerman({ id: 'Spell:Mortality', en: 'Mortality' }, { 'Spell:Mortality': 'Sterblichkeit!' }, auto).de, 'Sterblichkeit!');
+  assert.equal(withGerman({ id: 'Spell:X', en: 'X' }, {}, auto).de, undefined);
+  const data = JSON.parse((await import('node:fs')).readFileSync(new URL('../../data/de-auto.json', import.meta.url), 'utf8'));
+  assert.ok(Object.keys(data.wiki).length > 30 && Object.keys(data.auto).length > 30);
+});

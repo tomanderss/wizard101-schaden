@@ -15,6 +15,7 @@ export const KEYS = {
   CUSTOM: 'custom_cards',      // eigene Karten/Modifikatoren
   IMAGES: 'card_images',       // {kartenId: dataURL} — eigene Kartenbilder (verkleinert)
   SEEN_VERSION: 'seen_version',// gerätelokal: „Was ist neu“
+  DE_NAMES: 'de_names',          // eigene Korrekturen deutscher Kartennamen { id: name }
   HIDDEN: 'hidden_cards',        // vom Nutzer gelöschte Karten (ausgelieferte/importierte), auch für erneute Importe
 };
 

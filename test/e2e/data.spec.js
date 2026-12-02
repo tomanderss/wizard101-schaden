@@ -248,3 +248,23 @@ test('Änderungsverlauf lässt sich in den Einstellungen jederzeit öffnen', asy
   await page.locator('.sheet.news .icon-btn').click();
   await expect(page.locator('.sheet.news')).toHaveCount(0);
 });
+
+test('Deutsche Namen: automatisch übersetzt, in der Übersicht korrigierbar und deutsch suchbar', async ({ page }) => {
+  await open(page, { cards: { cards: [
+    { id: 'Spell:Banshee', en: 'Banshee', kind: 'damage', school: 'death', pips: 3, min: 245, max: 305, source: 'spell' },
+    { id: 'Spell:Mortality', en: 'Mortality', kind: 'damage', school: 'death', pips: 10, min: 780, max: 780, source: 'spell' },
+  ] } });
+  await openSettings(page, 'cards');
+  await expect(page.locator('.browse-row', { hasText: 'Klagegeist' })).toHaveCount(1); // deutsches Wiki
+  const mort = page.locator('.browse-row', { hasText: 'Sterblichkeit' });
+  await expect(mort.locator('.auto-badge')).toBeVisible(); // automatisch übersetzt
+  page.once('dialog', (d) => d.accept('Sterblichkeit des Todes'));
+  await mort.locator('.rename-btn').click();
+  await expect(page.locator('.browse-row', { hasText: 'Sterblichkeit des Todes' })).toHaveCount(1);
+  await page.locator('.browse-search').fill('klagegeist');
+  await expect(page.locator('.browse-row')).toHaveCount(1);
+  await page.reload();
+  await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
+  await openSettings(page, 'cards');
+  await expect(page.locator('.browse-row', { hasText: 'Sterblichkeit des Todes' })).toHaveCount(1);
+});
