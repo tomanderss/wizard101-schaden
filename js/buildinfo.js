@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.20';
-export const BUILD_HASH = '67f7c47';
+export const BUILD      = '0.21';
+export const BUILD_HASH = 'cc14d85';
 
 export const CHANGELOG = [
+  {
+    "version": "0.21",
+    "date": "02.12.2026",
+    "changes": [
+      "- Gegner-Tabelle (Einstellungen ▸ Gegner): Resist/Boost je Boss/Normal, Gegnerschule und eigener Schule",
+      "- Rechner: Gegnerschule + Boss antippen setzt den Resist automatisch, eigener Wert überschreibt (↺ zurück auf automatisch)",
+      "- Gegner-HP per Drehrad: auf dem HP-Feld hoch/runter wischen (5er-Schritte), Startwert in den Einstellungen"
+    ]
+  },
   {
     "version": "0.20",
     "date": "02.12.2026",
