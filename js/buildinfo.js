@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.22';
-export const BUILD_HASH = '3929527';
+export const BUILD      = '0.23';
+export const BUILD_HASH = 'c430af0';
 
 export const CHANGELOG = [
+  {
+    "version": "0.23",
+    "date": "02.12.2026",
+    "changes": [
+      "- Gegner-Resist/-Boost kommt jetzt aus einer Formel (eigene Schule, Gegenschule, Balance-Schwächen, Rest) für Normal und Boss — alles vorbelegt",
+      "- Einzelne Felder lassen sich korrigieren (bleiben stehen, ↺ zurück zur Formel), Formel auch aus dem Gegner-Rang berechenbar"
+    ]
+  },
   {
     "version": "0.22",
     "date": "02.12.2026",
