@@ -1,1 +1,0 @@
-- Kartenauswahl: Karten per ★ als Favorit markieren, sie stehen dann immer oben
