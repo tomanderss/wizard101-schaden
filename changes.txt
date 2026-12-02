@@ -1,2 +1,6 @@
 - iPad: eigener Ziffernblock statt voller Tastatur (Einstellungen ▸ Daten ▸ Zahleneingabe: Auto/Eigener Block/Systemtastatur)
 - Einstellungen ▸ Daten: „Alle Änderungen anzeigen“ öffnet den kompletten Änderungsverlauf
+- Gegner-Rang im Rechner: Resist/Boost jetzt nach Rang (10 % je Rang über 1, auch Bosse — Rang 3 = 20 %, Rang 4 = 30 %); feste Werte weiter umschaltbar
+- Prisma-Knopf: wandelt den Zauber in die Gegenschule (z. B. Tod → Leben), Resist/Boost und Fallen rechnen mit der neuen Schule
+- Ergebnis zeigt, wie viel Schaden fehlt — normal und kritisch
+- Spanne-Umschalter sitzt jetzt direkt in der Schaden-Kachel (↔)

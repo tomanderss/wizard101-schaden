@@ -265,16 +265,17 @@ test('Kartenauswahl: Favoriten per ★ oben, bleiben nach Neustart', async ({ pa
   await expect(page.locator('.cb-name')).toHaveText('Tempest');
 });
 
-test('Gegner: Schule + Boss setzen den Resist automatisch, Überschreiben und zurück auf Auto', async ({ page }) => {
+test('Gegner: Schule + Rang setzen Resist/Boost automatisch, Überschreiben und zurück auf Auto', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000'); // Profil-Schule Feuer
   await page.locator('.enemy-chip.s-fire').click();
-  await expect(page.locator('.resist-input')).toHaveValue('20');
-  await expect(page.locator('.t-res .res-reset')).toHaveCount(0);
+  await expect(page.locator('.rank-val')).toHaveText('3');
+  await expect(page.locator('.resist-input')).toHaveValue('20'); // Rang 3 → 20 %
   await expect(page.locator('.res-normal')).toHaveText('800');
-  await page.locator('.boss-chip').click();
-  await expect(page.locator('.resist-input')).toHaveValue('80');
-  await expect(page.locator('.res-normal')).toHaveText('200');
+  await page.locator('.rank-plus').click();
+  await expect(page.locator('.resist-input')).toHaveValue('30');
+  await page.locator('.boss-chip').click(); // nach Rang gilt dasselbe für Bosse
+  await expect(page.locator('.res-normal')).toHaveText('700');
   await page.locator('.enemy-chip.s-ice').click(); // Gegenschule: Boost
   await expect(page.locator('.boost-input')).toHaveValue('30');
   await expect(page.locator('.resist-input')).toHaveValue('');
@@ -283,6 +284,34 @@ test('Gegner: Schule + Boss setzen den Resist automatisch, Überschreiben und zu
   await expect(page.locator('.res-normal')).toHaveText('1.100');
   await page.locator('.res-reset').click();
   await expect(page.locator('.res-normal')).toHaveText('1.300');
+});
+
+test('Prisma: Feuer → Eis, Gegner Feuer wird vom Resist zum Boost', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.enemy-chip.s-fire').click();
+  await page.locator('.rank-plus').click(); // Rang 4
+  await expect(page.locator('.res-normal')).toHaveText('700');
+  await page.locator('.prism-btn').click();
+  await expect(page.locator('.prism-btn')).toContainText('→ Eis');
+  await expect(page.locator('.boost-input')).toHaveValue('30');
+  await expect(page.locator('.res-normal')).toHaveText('1.300');
+  await page.locator('.steps-toggle').click();
+  await expect(page.locator('.steps')).toContainText('Feuer → Eis');
+  await page.locator('.prism-btn').click();
+  await expect(page.locator('.res-normal')).toHaveText('700');
+});
+
+test('Ergebnis zeigt den fehlenden Schaden normal und kritisch', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.hp-input').fill('2500');
+  await expect(page.locator('.miss-normal')).toHaveText('1.500');
+  await expect(page.locator('.miss-crit')).toHaveText('500');
+  await page.locator('.hp-input').fill('1500');
+  await expect(page.locator('.miss-crit')).toHaveText('reicht');
+  await page.locator('.hp-input').fill('900');
+  await expect(page.locator('.res-missing')).toHaveCount(0);
 });
 
 test('Gegner-Tabelle in den Einstellungen ändert den Auto-Wert', async ({ page }) => {
@@ -299,14 +328,17 @@ test('Gegner-Tabelle in den Einstellungen ändert den Auto-Wert', async ({ page 
 });
 
 
-test('Gegner-Formel: alles vorbelegt, passt sich an, Korrekturen bleiben und lassen sich zurücknehmen', async ({ page }) => {
+test('Gegner-Formel: nach Rang Standard, feste Werte umschaltbar, Korrekturen bleiben und lassen sich zurücknehmen', async ({ page }) => {
   await open(page);
   await openSettings(page, 'enemy');
-  // Balance-Gegner: Tod/Mythos/Leben vorbelegt mit Boost
+  // Nach Rang (Standard, Rang 3): Balance-Gegner verteilt 20 % auf Tod/Mythos/Leben
   await page.locator('.enemy-edit-schools .s-balance').click();
-  await expect(page.locator('.et-row.s-death .et-input')).toHaveValue('30');
+  await expect(page.locator('.et-row.s-death .et-input')).toHaveValue('6');
   await expect(page.locator('.et-row.s-death .et-sign')).toHaveText('Boost');
   await expect(page.locator('.et-row.s-balance .et-input')).toHaveValue('20');
+  // Feste Werte
+  await page.locator('.rule-mode button', { hasText: 'Feste Werte' }).click();
+  await expect(page.locator('.et-row.s-death .et-input')).toHaveValue('30');
   // Korrektur bei Feuer gegen Feuer
   await page.locator('.enemy-edit-schools .s-fire').click();
   await page.locator('.et-row.s-fire .et-input').fill('15');
@@ -322,16 +354,13 @@ test('Gegner-Formel: alles vorbelegt, passt sich an, Korrekturen bleiben und las
   await page.locator('.enemy-edit-schools .s-fire').click();
   await page.locator('.et-row.s-fire .et-src.manual').click();
   await expect(page.locator('.et-row.s-fire .et-input')).toHaveValue('40');
-  // Rang-Hilfe: Rang 3 → Normal 20 %
-  await page.locator('.rank-apply').click();
-  await expect(page.locator('.rule-own')).toHaveValue('20');
   await page.waitForTimeout(300);
   await page.reload();
   await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
   await page.locator('.base-input').fill('1000');
-  await page.locator('.enemy-chip.s-ice').click(); // Gegenschule von Feuer (Profil) → Boost aus Rang 3 = 20
-  await expect(page.locator('.boost-input')).toHaveValue('20');
-  await expect(page.locator('.res-normal')).toHaveText('1.200');
+  await page.locator('.enemy-chip.s-ice').click(); // Gegenschule von Feuer (Profil) → feste 30 % Boost
+  await expect(page.locator('.boost-input')).toHaveValue('30');
+  await expect(page.locator('.res-normal')).toHaveText('1.300');
 });
 
 test('Alte Gegner-Tabelle wird übernommen (nur echte Abweichungen als Korrektur)', async ({ page }) => {
