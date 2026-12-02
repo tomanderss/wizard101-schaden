@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.27';
-export const BUILD_HASH = '5faf7f1';
+export const BUILD      = '0.28';
+export const BUILD_HASH = '2558e28';
 
 export const CHANGELOG = [
+  {
+    "version": "0.28",
+    "date": "02.12.2026",
+    "changes": [
+      "- Deutsche Kartennamen: aus dem deutschen Wiki bzw. automatisch übersetzt (Marke „übersetzt“), in der Kartenübersicht per Stift korrigierbar; Suche auch auf Deutsch"
+    ]
+  },
   {
     "version": "0.27",
     "date": "02.12.2026",
