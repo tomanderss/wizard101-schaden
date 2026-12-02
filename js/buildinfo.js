@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.18';
-export const BUILD_HASH = 'b4ab721';
+export const BUILD      = '0.19';
+export const BUILD_HASH = '6964dda';
 
 export const CHANGELOG = [
+  {
+    "version": "0.19",
+    "date": "02.12.2026",
+    "changes": [
+      "- Rechenweg rundet nach jedem Schritt wieder ab (statt kaufmännisch)"
+    ]
+  },
   {
     "version": "0.18",
     "date": "02.12.2026",
