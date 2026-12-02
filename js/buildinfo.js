@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.17';
-export const BUILD_HASH = '4e94686';
+export const BUILD      = '0.18';
+export const BUILD_HASH = 'b4ab721';
 
 export const CHANGELOG = [
+  {
+    "version": "0.18",
+    "date": "02.12.2026",
+    "changes": [
+      "- Kartenauswahl: Karten per ★ als Favorit markieren, sie stehen dann immer oben"
+    ]
+  },
   {
     "version": "0.17",
     "date": "02.12.2026",
