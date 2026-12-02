@@ -262,3 +262,55 @@ test('Kartenauswahl: Favoriten per ★ oben, bleiben nach Neustart', async ({ pa
   await page.locator('.pick').first().click();
   await expect(page.locator('.cb-name')).toHaveText('Tempest');
 });
+
+test('Gegner: Schule + Boss setzen den Resist automatisch, Überschreiben und zurück auf Auto', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000'); // Profil-Schule Feuer
+  await page.locator('.enemy-chip.s-fire').click();
+  await expect(page.locator('.resist-input')).toHaveValue('20');
+  await expect(page.locator('.t-res .res-tag')).toHaveText('auto');
+  await expect(page.locator('.res-normal')).toHaveText('800');
+  await page.locator('.boss-chip').click();
+  await expect(page.locator('.resist-input')).toHaveValue('80');
+  await expect(page.locator('.res-normal')).toHaveText('200');
+  await page.locator('.enemy-chip.s-ice').click(); // Gegenschule: Boost
+  await expect(page.locator('.res-mode')).toContainText('Boost');
+  await expect(page.locator('.res-normal')).toHaveText('1.300');
+  await page.locator('.resist-input').fill('10');
+  await expect(page.locator('.res-normal')).toHaveText('1.100');
+  await page.locator('.res-reset').click();
+  await expect(page.locator('.res-normal')).toHaveText('1.300');
+});
+
+test('Gegner-Tabelle in den Einstellungen ändert den Auto-Wert', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'enemy');
+  await page.locator('.enemy-edit-schools .s-fire').click();
+  const row = page.locator('.et-row.s-fire');
+  await row.locator('.et-input').fill('35');
+  await row.locator('.et-input').blur();
+  await page.locator('.back-btn').click();
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.enemy-chip.s-fire').click();
+  await expect(page.locator('.res-normal')).toHaveText('650');
+});
+
+test('Gegner-HP-Drehrad: wischen in 5er-Schritten ab dem Startwert aus den Einstellungen', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'enemy');
+  await page.locator('.hp-start').fill('3000');
+  await page.locator('.back-btn').click();
+  const box = await page.locator('.t-hp').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) { await page.mouse.move(x, y - i * 5); await page.waitForTimeout(60); }
+  await page.mouse.up();
+  const hp = Number(await page.locator('.hp-input').inputValue());
+  expect(hp).toBeGreaterThan(3000);
+  expect(hp % 5).toBe(0);
+  for (let i = 1; i <= 4; i++) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 12, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(120); }
+  expect(Number(await page.locator('.hp-input').inputValue())).toBeLessThan(hp);
+  await page.locator('.t-hp').click();
+  await expect(page.locator('.hp-input')).toBeFocused();
+});
