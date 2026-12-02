@@ -214,3 +214,13 @@ test('Bild für eine Datenkarte nachträglich hinzufügen', async ({ page }) => 
   await (await chooser).setFiles({ name: 'k.png', mimeType: 'image/png', buffer: png });
   await expect(page.locator('.browse-row').first().locator('.card-thumb')).toBeVisible();
 });
+
+test('Änderungsverlauf lässt sich in den Einstellungen jederzeit öffnen', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'data');
+  await page.locator('.changelog-btn').click();
+  await expect(page.locator('.sheet.news .sheet-head b')).toHaveText('Alle Änderungen');
+  expect(await page.locator('.news-entry').count()).toBeGreaterThan(5);
+  await page.locator('.sheet.news .icon-btn').click();
+  await expect(page.locator('.sheet.news')).toHaveCount(0);
+});
