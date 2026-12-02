@@ -196,6 +196,22 @@ export function verdict(values, hp) {
  * EIN Gesamturteil aus normal + kritisch (Nutzerwunsch: kein eigener
  * Krit-Block, alles in einer Anzeige). state: 'sure' | 'maybe' | 'crit' | 'no' | null.
  */
+/**
+ * Reicht es MIT dem Schaden über Zeit? (Nutzerwunsch: das Urteil oben bleibt beim
+ * Initialschaden, darunter ein Verweis „mit DoT reicht es / fehlt X“.)
+ * Normal: Initial + DoT; Krit: Krit-Initial + Krit-DoT. Ohne Direktschaden zählt
+ * nur der DoT. Heilung/Schilde des Gegners während der Runden sind nicht drin.
+ */
+export function dotVerdict(result, hp) {
+  const h = Number(hp) || 0;
+  if (!h || !result || !result.dot) return null;
+  const d = result.dot;
+  const n = result.normal ? { min: result.normal.min + d.total, max: result.normal.max + d.total } : { min: d.total, max: d.total };
+  const c = result.crit ? { min: result.crit.min + d.critTotal, max: result.crit.max + d.critTotal } : { min: d.critTotal, max: d.critTotal };
+  const state = n.min >= h ? 'sure' : n.max >= h ? 'maybe' : c.max >= h ? 'crit' : 'no';
+  return { state, rounds: d.rounds, total: n, crit: c, missing: { normal: Math.max(0, h - n.max), crit: Math.max(0, h - c.max) } };
+}
+
 export function summarize(result, hp) {
   if (!result || !result.normal) return { state: null, text: '', factor: null };
   const base = result.normal.steps && result.normal.steps[0] ? result.normal.steps[0].value : 0;

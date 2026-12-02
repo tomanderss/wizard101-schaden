@@ -1,0 +1,1 @@
+- DoT-Zauber: Das Urteil gilt für den Initialschaden; darunter steht, ob es mit dem Schaden über Zeit reicht (bzw. was dann noch fehlt)
