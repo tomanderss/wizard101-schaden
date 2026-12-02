@@ -336,3 +336,47 @@ test('Antippen der Gegner-HP öffnet die Ziffernwalzen (5er-Schritte), Ergebnis 
   await expect(page.locator('.hp-wheel')).toHaveCount(0);
   await expect(page.locator('.quick-main')).toBeVisible();
 });
+
+test('Gegner-Formel: alles vorbelegt, passt sich an, Korrekturen bleiben und lassen sich zurücknehmen', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'enemy');
+  // Balance-Gegner: Tod/Mythos/Leben vorbelegt mit Boost
+  await page.locator('.enemy-edit-schools .s-balance').click();
+  await expect(page.locator('.et-row.s-death .et-input')).toHaveValue('30');
+  await expect(page.locator('.et-row.s-death .et-sign')).toHaveText('Boost');
+  await expect(page.locator('.et-row.s-balance .et-input')).toHaveValue('20');
+  // Korrektur bei Feuer gegen Feuer
+  await page.locator('.enemy-edit-schools .s-fire').click();
+  await page.locator('.et-row.s-fire .et-input').fill('15');
+  await page.locator('.et-row.s-fire .et-input').blur();
+  await expect(page.locator('.et-row.s-fire .et-src.manual')).toBeVisible();
+  // Formel ändern: eigene Schule 40 → Feuer bleibt 15 (korrigiert), Eis gegen Eis wird 40
+  await page.locator('.rule-own').fill('40');
+  await page.locator('.rule-own').blur();
+  await expect(page.locator('.et-row.s-fire .et-input')).toHaveValue('15');
+  await page.locator('.enemy-edit-schools .s-ice').click();
+  await expect(page.locator('.et-row.s-ice .et-input')).toHaveValue('40');
+  // Korrektur zurücknehmen → Formel
+  await page.locator('.enemy-edit-schools .s-fire').click();
+  await page.locator('.et-row.s-fire .et-src.manual').click();
+  await expect(page.locator('.et-row.s-fire .et-input')).toHaveValue('40');
+  // Rang-Hilfe: Rang 3 → Normal 20 %
+  await page.locator('.rank-apply').click();
+  await expect(page.locator('.rule-own')).toHaveValue('20');
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.enemy-chip.s-ice').click(); // Gegenschule von Feuer (Profil) → Boost aus Rang 3 = 20
+  await expect(page.locator('.boost-input')).toHaveValue('20');
+  await expect(page.locator('.res-normal')).toHaveText('1.200');
+});
+
+test('Alte Gegner-Tabelle wird übernommen (nur echte Abweichungen als Korrektur)', async ({ page }) => {
+  const table = { mob: { fire: { fire: 20, ice: -30, life: 25 } } };
+  await open(page, { storage: { w1s_settings: { enemyTable: table } } });
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.enemy-chip.s-fire').click();
+  await expect(page.locator('.resist-input')).toHaveValue('20');
+  expect(await page.evaluate(() => JSON.stringify(window.__w1s.state.settings.enemyOverrides))).toBe(JSON.stringify({ mob: { fire: { life: 25 } }, boss: {} }));
+});

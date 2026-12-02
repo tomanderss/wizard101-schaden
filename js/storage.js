@@ -2,7 +2,7 @@
 // Die reinen Teile (Profile, Sicherung) sind unit-getestet; `load`/`save`
 // greifen nur über `store()` auf localStorage zu, damit Node-Tests einen
 // Ersatz einsetzen können.
-import { defaultEnemyTable, sanitizeEnemyTable } from './resists.js';
+import { sanitizeRules, sanitizeOverrides, migrateLegacyTable } from './resists.js';
 import { SCHOOLS, DEFAULT_CURVE } from './damage.js';
 
 export const PREFIX = 'w1s_';
@@ -60,7 +60,7 @@ export function loadProfiles() {
 
 // ── Einstellungen ───────────────────────────────────────────────────────────
 export function defaultSettings() {
-  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyTable: defaultEnemyTable(), hpStart: 5000 };
+  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyRules: sanitizeRules(null), enemyOverrides: { mob: {}, boss: {} }, hpStart: 5000 };
 }
 export function loadSettings() {
   const s = load(KEYS.SETTINGS, {}) || {};
@@ -68,7 +68,10 @@ export function loadSettings() {
   const c = s.curve || {};
   return {
     ...d, ...s,
-    enemyTable: sanitizeEnemyTable(s.enemyTable),
+    // Gegner: Formel + manuelle Korrekturen (ältere Stände hatten eine volle Tabelle).
+    enemyRules: sanitizeRules(s.enemyRules),
+    enemyOverrides: s.enemyOverrides ? sanitizeOverrides(s.enemyOverrides) : migrateLegacyTable(s.enemyTable),
+    enemyTable: undefined,
     hpStart: Math.max(0, Math.round(num(s.hpStart, d.hpStart) / 5) * 5),
     curve: {
       dmg: { ...d.curve.dmg, ...(c.dmg || {}) },
