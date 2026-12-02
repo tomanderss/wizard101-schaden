@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { open, pickCard, quick, addModCard, openSettings, openResist } from './helpers.js';
+import { open, pickCard, quick, addModCard, openSettings, setResist } from './helpers.js';
 
 test('Schnellrechner: Grundschaden + Multiplikatoren in 5-%-Schritten, live', async ({ page }) => {
   await open(page);
@@ -26,17 +26,35 @@ test('Schild und Schwäche ziehen ab', async ({ page }) => {
   await expect(page.locator('.res-normal')).toHaveText('375');
 });
 
-test('Boss-Boost und Resist mit 5-%-Stepper', async ({ page }) => {
+test('Boss-Boost und Resist: Kachel schaltet um', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000');
-  await openResist(page);
-  await page.locator('.seg.mini button', { hasText: 'Boost' }).click();
-  for (let i = 0; i < 4; i++) await page.locator('.stepper .step').last().click();
-  await expect(page.locator('.resist-input')).toHaveValue('20');
+  await setResist(page, 20, 'boost');
   await expect(page.locator('.res-normal')).toHaveText('1.200');
-  await page.locator('.seg.mini button', { hasText: 'Resist' }).click();
+  await page.locator('.res-mode').click();
+  await expect(page.locator('.res-mode')).toContainText('Resist');
   await expect(page.locator('.res-normal')).toHaveText('800');
 });
+
+for (const vp of [{ width: 390, height: 664 }, { width: 375, height: 640 }]) {
+  test(`Schaden, Leben und Resist stehen nebeneinander, nichts scrollt (${vp.width}×${vp.height})`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await open(page);
+    await page.locator('.base-input').fill('1000');
+    await page.locator('.hp-input').fill('1500');
+    await quick(page, 'blade', 35);
+    await quick(page, 'shield', 50);
+    const boxes = await Promise.all(['.base-input', '.hp-input', '.resist-input'].map((s) => page.locator(s).boundingBox()));
+    expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(4);
+    expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(4);
+    expect(boxes[0].x).toBeLessThan(boxes[1].x);
+    expect(boxes[1].x).toBeLessThan(boxes[2].x);
+    const body = await page.locator('.calc-body').evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
+    expect(body.sh).toBeLessThanOrEqual(body.ch + 1);
+    const res = await page.locator('.result').boundingBox();
+    expect(res.y + res.height).toBeLessThanOrEqual(vp.height);
+  });
+}
 
 test('Spanne im Schnellmodus und Ampel gegen HP', async ({ page }) => {
   await open(page);
@@ -82,8 +100,7 @@ test('Profilwerte aus den Einstellungen wirken im Rechner', async ({ page }) => 
   await expect(page.locator('.res-normal')).toHaveText('680 – 760');
   await addModCard(page, 'blade', 'feuerklinge');
   await addModCard(page, 'trap', 'feint');
-  await openResist(page);
-  await page.locator('.resist-input').fill('20');
+  await setResist(page, 20);
   await expect(page.locator('.res-normal')).toHaveText(/^1\.249 – /); // 1560,6→1561, ×0,8 = 1248,8 → 1249 (kaufmännisch)
   await page.locator('.hp-input').fill('2000');
   await expect(page.locator('.result')).toHaveClass(/v-crit/);
