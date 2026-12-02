@@ -52,9 +52,9 @@ const POS_KINDS = ['blade', 'trap', 'global', 'aura', 'pierce', 'prism'];
 const NEG_KINDS = ['shield', 'weakness'];
 const MOD_ORDER = ['aura', 'blade', 'weakness', 'pierce', 'global', 'targetAura', 'trap', 'shield', 'prism'];
 const STEP_LABEL = {
-  base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Flacher Schaden',
+  base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Absoluter Schaden',
   aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', targetAura: 'Aura Gegner',
-  trap: 'Falle', shield: 'Schild', flatResist: 'Flacher Resist', resist: 'Resist − Pierce', prism: 'Prisma',
+  trap: 'Falle', shield: 'Schild', flatResist: 'Absoluter Resist', resist: 'Resist − Pierce', prism: 'Prisma',
 };
 const SOURCE_LABEL = { treasure: 'Schatzkarte', item: 'Item-Karte', pet: 'Begleiter', custom: 'Eigene' };
 const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'pierce', 'prism', 'enchant'];
@@ -66,10 +66,11 @@ function defaultCombat() {
     mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
     mods: [], quickSign: 1,
-    hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
+    hp: '', resistMode: 'resist', resistVal: '', 
     enemySchool: null, boss: false, rank: DEFAULT_RANK, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
   };
 }
+let legacyAbsResist = 0;
 /** Gespeicherte Auswahl laden; ältere Stände (resist als Vorzeichen-Zahl) übernehmen. */
 function loadCombat() {
   const c = { ...defaultCombat(), ...(Store.load(KEYS.COMBAT, {}) || {}) };
@@ -79,6 +80,8 @@ function loadCombat() {
   }
   delete c.resist;
   c.rank = clampRank(c.rank);
+  if (Number(c.flatResist)) legacyAbsResist = Number(c.flatResist); // früher im Rechner, jetzt Einstellung
+  delete c.flatResist;
   if (c.resistManual === false && c.resistVal !== '' && !c.enemySchool && Store.load(KEYS.COMBAT, {})?.resistManual === undefined) c.resistManual = true;
   if (c.cardId && !c.mode) c.mode = 'card';
   if (c.baseMax && c.useRange === undefined) c.useRange = true;
@@ -115,6 +118,7 @@ const state = reactive({
   customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
 });
+if (legacyAbsResist && !Number(state.settings.absResist)) state.settings.absResist = legacyAbsResist;
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
 
 const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom, state.hidden).map((c) => withGerman(c, state.deNames, state.deAuto)));
@@ -175,7 +179,7 @@ const result = computed(() => {
     enchant: enchant.value?.flat || 0,
     caster: stats.value,
     mods: state.combat.mods,
-    target: { resist: resistValue.value, flatResist: Number(state.combat.flatResist) || 0 },
+    target: { resist: resistValue.value, flatResist: Number(state.settings.absResist) || 0 },
     curve: state.settings.curve,
     critMult: profile.value.critMult,
   };
@@ -740,7 +744,6 @@ const App = {
           </div>
           <button class="opt prism-btn" :class="{ on: !!quickPrism }" :disabled="!prismPossible && !quickPrism" @click="togglePrism"><template v-if="quickPrism">→ {{ schoolName(PRISM_TO[school]) }}</template><template v-else>Prisma</template></button>
           <button class="opt enchant-btn" :class="{ on: !!enchant }" @click="openPicker('enchant')"><span>Verz.</span><b>{{ enchant ? displayName(enchant) + ' +' + enchant.flat : 'keine' }}</b></button>
-          <label class="opt flat-opt" :class="{ on: !!Number(state.combat.flatResist) }"><span>Flach</span><input inputmode="numeric" v-model="state.combat.flatResist" placeholder="0" class="flat-input" aria-label="Flacher Resist"></label>
         </div>
       </div>
 
@@ -857,7 +860,7 @@ const App = {
         </div>
         <p class="muted small">Werte aus deinem Charakterfenster (Statistik). Gespeichert wird sofort.</p>
         <table class="stat-table">
-          <thead><tr><th>Schule</th><th>Schaden %</th><th>Pierce %</th><th>Flach</th></tr></thead>
+          <thead><tr><th>Schule</th><th>Schaden %</th><th>Pierce %</th><th>Absolut</th></tr></thead>
           <tbody>
             <tr v-for="s in SCHOOLS" :key="s" :class="'row-' + s">
               <td><span class="t-cell" :class="'t-' + s"><span v-html="ic(s, 16)"></span>{{ schoolName(s) }}</span></td>
@@ -989,6 +992,12 @@ const App = {
       </div>
 
       <div class="block">
+        <div class="block-title">Absoluter Resist</div>
+        <label class="field"><span>Gegner zieht vom Schaden ab <i>(fester Wert, kein %)</i></span><input inputmode="numeric" v-model="state.settings.absResist" placeholder="0" class="abs-resist"></label>
+        <p class="kind-hint">Gibt es als Wert auf Ausrüstung und Juwelen von Zauberern (vor allem PvP). Für Gegner im PvE sind keine Werte bekannt — normalerweise 0 lassen.</p>
+      </div>
+
+      <div class="block">
         <div class="block-title">Tabelle <span class="hint">{{ overrides ? overrides + ' korrigiert' : 'alles aus der Formel' }}</span></div>
         <div class="chip-row enemy-edit-schools">
           <span class="row-label">Gegner</span>
@@ -1018,9 +1027,9 @@ const App = {
         <div class="block-title">Rechenweg</div>
         <ol class="howto-steps small">
           <li>Grundschaden (+ Verzauberung)</li>
-          <li>× dein Schaden % (Grenzkurve) + flacher Schaden</li>
+          <li>× dein Schaden % (Grenzkurve) + absoluter Schaden</li>
           <li>× Aura → × Klingen/Schwächen (zuletzt gespielt zuerst) → × Global</li>
-          <li>× Fallen/Schilde (zuletzt gespielt zuerst) − flacher Resist</li>
+          <li>× Fallen/Schilde (zuletzt gespielt zuerst) − absoluter Resist des Gegners</li>
           <li>× (Resist − Pierce, Grenzkurve) bzw. × Boost</li>
           <li>Kritisch: × Krit-Multiplikator</li>
         </ol>

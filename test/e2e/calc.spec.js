@@ -433,3 +433,14 @@ test('DoT-Zauber: Urteil gilt für den Initialschaden, darunter „mit DoT reich
   await page.locator('.hp-input').fill('2000');
   await expect(page.locator('.res-dotverdict')).toContainText('Auch mit DoT fehlen');
 });
+
+test('Absoluter Resist: aus dem Rechner in die Einstellungen, alter Wert wird übernommen', async ({ page }) => {
+  await open(page, { storage: { w1s_combat: { baseMin: '1000', flatResist: '50' } } });
+  await expect(page.locator('.flat-input')).toHaveCount(0);
+  await expect(page.locator('.res-normal')).toHaveText('950');
+  await openSettings(page, 'enemy');
+  await expect(page.locator('.abs-resist')).toHaveValue('50');
+  await page.locator('.abs-resist').fill('0');
+  await page.locator('.back-btn').click();
+  await expect(page.locator('.res-normal')).toHaveText('1.000');
+});
