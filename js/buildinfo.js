@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.21';
-export const BUILD_HASH = 'cc14d85';
+export const BUILD      = '0.22';
+export const BUILD_HASH = '3929527';
 
 export const CHANGELOG = [
+  {
+    "version": "0.22",
+    "date": "02.12.2026",
+    "changes": [
+      "- Gegner-Leben: Antippen öffnet Ziffernwalzen (5er-Schritte), Tastatur über das Tastatur-Symbol",
+      "- Resist und Boost stehen immer nebeneinander; ein eingetippter Wert nimmt den anderen raus",
+      "- Gegnerschulen und Boss gleichmäßig verteilt"
+    ]
+  },
   {
     "version": "0.21",
     "date": "02.12.2026",
