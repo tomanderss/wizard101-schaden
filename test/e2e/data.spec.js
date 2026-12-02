@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 
 const tmp = mkdtempSync(join(tmpdir(), 'w1s-'));
 
-test('Einstellungen: Zahnrad oben rechts, vier Tabs', async ({ page }) => {
+test('Einstellungen: Zahnrad oben rechts, fünf Tabs', async ({ page }) => {
   await open(page);
   const gear = await page.locator('.settings-btn').boundingBox();
   expect(gear.x).toBeGreaterThan(300);
   await page.locator('.settings-btn').click();
-  await expect(page.locator('.tab')).toHaveText(['Profil', 'Karten', 'Daten', 'Formel']);
+  await expect(page.locator('.tab')).toHaveText(['Profil', 'Gegner', 'Karten', 'Daten', 'Formel']);
 });
 
 test('Kartenübersicht: Arten, Suche, in den Rechner übernehmen', async ({ page }) => {

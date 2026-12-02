@@ -17,6 +17,7 @@ import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
+import { enemyResist, setEnemyResist, defaultEnemyTable, spinHp, spinMultiplier, OPPOSITE } from './resists.js';
 import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES, favCardsFirst, toggleFavCard } from './favorites.js';
 
 const { KEYS } = Store;
@@ -56,7 +57,7 @@ const STEP_LABEL = {
 };
 const SOURCE_LABEL = { treasure: 'Schatzkarte', item: 'Item-Karte', pet: 'Begleiter', custom: 'Eigene' };
 const BROWSE_KINDS = ['damage', 'blade', 'trap', 'shield', 'weakness', 'global', 'aura', 'enchant'];
-const SETTINGS_TABS = [{ id: 'profile', label: 'Profil' }, { id: 'cards', label: 'Karten' }, { id: 'data', label: 'Daten' }, { id: 'formula', label: 'Formel' }];
+const SETTINGS_TABS = [{ id: 'profile', label: 'Profil' }, { id: 'enemy', label: 'Gegner' }, { id: 'cards', label: 'Karten' }, { id: 'data', label: 'Daten' }, { id: 'formula', label: 'Formel' }];
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('de-DE'));
 
 function defaultCombat() {
@@ -65,6 +66,7 @@ function defaultCombat() {
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
     mods: [], quickSign: 1,
     hp: '', resistMode: 'resist', resistVal: '', flatResist: '',
+    enemySchool: null, boss: false, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
   };
 }
 /** Gespeicherte Auswahl laden; ältere Stände (resist als Vorzeichen-Zahl) übernehmen. */
@@ -75,6 +77,7 @@ function loadCombat() {
     c.resistMode = r < 0 ? 'boost' : 'resist'; c.resistVal = r ? String(Math.abs(r)) : '';
   }
   delete c.resist;
+  if (c.resistManual === false && c.resistVal !== '' && !c.enemySchool && Store.load(KEYS.COMBAT, {})?.resistManual === undefined) c.resistManual = true;
   if (c.cardId && !c.mode) c.mode = 'card';
   if (c.baseMax && c.useRange === undefined) c.useRange = true;
   return c;
@@ -99,6 +102,7 @@ const state = reactive({
   showSteps: false,
   busy: '',
   updateReady: false,
+  enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
@@ -122,10 +126,15 @@ const needsSchool = computed(() => !!card.value && !SCHOOLS.includes(card.value.
 const stats = computed(() => profile.value.stats[school.value] || { damage: 0, flat: 0, pierce: 0 });
 const enchant = computed(() => (state.combat.enchant ? byId.value.get(state.combat.enchant) || null : null));
 const enchantList = computed(() => allCards.value.filter((c) => c.kind === 'enchant').sort((a, b) => (a.flat || 0) - (b.flat || 0)));
+/** Resist aus der Gegner-Tabelle (Boss/Normal × Gegnerschule × eigene Schule). */
+const autoResist = computed(() => enemyResist(state.settings.enemyTable, state.combat.boss, state.combat.enemySchool, school.value));
 const resistValue = computed(() => {
+  if (!state.combat.resistManual) return autoResist.value;
   const v = Math.abs(Number(String(state.combat.resistVal).replace(',', '.')) || 0);
   return state.combat.resistMode === 'boost' ? -v : v;
 });
+const resistShown = computed(() => (state.combat.resistManual ? state.combat.resistVal : autoResist.value ? String(Math.abs(autoResist.value)) : ''));
+const resistIsBoost = computed(() => (state.combat.resistManual ? state.combat.resistMode === 'boost' : autoResist.value < 0));
 /** Die Karte, die gerechnet wird: echte Karte oder der eingetippte Grundschaden. */
 const attack = computed(() => {
   if (state.combat.mode === 'card') return card.value;
@@ -218,7 +227,57 @@ function removeMod(id) { state.combat.mods = state.combat.mods.filter((m) => m.u
 function modActive(m) { const s = m.school ?? 'any'; return s === 'any' || s === school.value || (Array.isArray(s) && s.includes(school.value)); }
 function clearMods() { state.combat.mods = []; }
 function resetAll() { Object.assign(state.combat, defaultCombat()); flushCombat(); toast('Zurückgesetzt'); }
-function toggleResistMode() { state.combat.resistMode = state.combat.resistMode === 'boost' ? 'resist' : 'boost'; }
+function toggleResistMode() {
+  if (!state.combat.resistManual) { state.combat.resistVal = resistShown.value; state.combat.resistManual = true; state.combat.resistMode = resistIsBoost.value ? 'boost' : 'resist'; }
+  state.combat.resistMode = state.combat.resistMode === 'boost' ? 'resist' : 'boost';
+}
+function onResistInput(e) {
+  if (!state.combat.resistManual) state.combat.resistMode = resistIsBoost.value ? 'boost' : 'resist';
+  state.combat.resistManual = true; state.combat.resistVal = e.target.value;
+}
+function resistAuto() { state.combat.resistManual = false; state.combat.resistVal = ''; }
+function pickEnemySchool(s) { state.combat.enemySchool = state.combat.enemySchool === s ? null : s; }
+
+// ── Gegner-HP-Drehrad: auf der Kachel hoch/runter wischen, Antippen = tippen ──
+let spin = null;
+function hpPointerDown(e) {
+  if (document.activeElement?.classList?.contains('hp-input')) return;
+  spin = { y: e.clientY, t: performance.now(), acc: 0, moved: false, id: e.pointerId };
+}
+function hpPointerMove(e) {
+  if (!spin || e.pointerId !== spin.id) return;
+  const dy = spin.y - e.clientY; // nach oben = mehr
+  const now = performance.now();
+  if (!spin.moved && Math.abs(dy) < 6) return;
+  if (!spin.moved) { spin.moved = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} }
+  const speed = dy / Math.max(1, now - spin.t);
+  spin.acc += dy; spin.y = e.clientY; spin.t = now;
+  const steps = Math.trunc(spin.acc / 8);
+  if (steps) {
+    spin.acc -= steps * 8;
+    const cur = state.combat.hp === '' ? state.settings.hpStart : state.combat.hp;
+    state.combat.hp = String(spinHp(cur, steps, spinMultiplier(speed)));
+    if (navigator.vibrate) try { navigator.vibrate(4); } catch {}
+  }
+}
+function hpPointerUp(e) {
+  const s = spin; spin = null;
+  if (s && !s.moved) e.currentTarget.querySelector('.hp-input')?.focus();
+}
+function hpWheel(e) {
+  const cur = state.combat.hp === '' ? state.settings.hpStart : state.combat.hp;
+  state.combat.hp = String(spinHp(cur, e.deltaY < 0 ? 1 : -1, spinMultiplier(Math.abs(e.deltaY) / 60)));
+}
+
+// ── Gegner-Tabelle (Einstellungen) ──
+const enemyRows = computed(() => SCHOOLS.map((mine) => {
+  const v = state.settings.enemyTable[state.enemyEdit.tier][state.enemyEdit.school][mine];
+  return { mine, abs: Math.abs(v), boost: v < 0, own: mine === state.enemyEdit.school, opp: OPPOSITE[state.enemyEdit.school] === mine };
+}));
+function setEnemyValue(mine, abs, boost) {
+  state.settings.enemyTable = setEnemyResist(state.settings.enemyTable, state.enemyEdit.tier, state.enemyEdit.school, mine, abs, boost ? -1 : 1);
+}
+function resetEnemyTable() { state.settings.enemyTable = defaultEnemyTable(); toast('Gegner-Tabelle zurückgesetzt'); log('app', 'Gegner-Tabelle zurückgesetzt'); }
 
 function openPicker(mode, kind = null) {
   const kinds = kind === 'pos' ? POS_KINDS : kind === 'neg' ? NEG_KINDS : null;
@@ -486,7 +545,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, pickEnemySchool, hpPointerDown, hpPointerMove, hpPointerUp, hpWheel, enemyRows, setEnemyValue, resetEnemyTable, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -541,15 +600,28 @@ const App = {
             <button class="step" @click="state.combat.pips++">+</button>
           </div>
         </template>
+        <div class="enemy-row">
+          <div class="enemy-schools" role="group" aria-label="Schule des Gegners">
+            <button v-for="s in SCHOOLS" :key="s" class="chip school-chip enemy-chip" :class="['s-' + s, { on: state.combat.enemySchool===s }]" @click="pickEnemySchool(s)" v-html="ic(s, 15)" :aria-label="'Gegner ' + schoolName(s)"></button>
+          </div>
+          <button class="chip boss-chip" :class="{ on: state.combat.boss }" @click="state.combat.boss = !state.combat.boss" :aria-pressed="state.combat.boss">Boss</button>
+        </div>
         <div class="strip" :class="'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2)">
           <template v-if="state.combat.mode==='quick'">
             <label class="tile t-dmg"><span>{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><input inputmode="numeric" v-model="state.combat.baseMin" placeholder="600" class="base-input" aria-label="Grundschaden"></label>
             <label v-if="state.combat.useRange" class="tile t-dmg"><span>Bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="700" class="base-max" aria-label="Grundschaden bis"></label>
           </template>
-          <label class="tile t-hp"><span>Gegner-HP</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="—" class="hp-input" aria-label="Leben des Gegners"></label>
-          <div class="tile t-res" :class="{ boost: state.combat.resistMode==='boost' }">
-            <button class="tile-label res-mode" @click="toggleResistMode" :aria-label="'Umschalten, jetzt ' + (state.combat.resistMode==='boost' ? 'Boost' : 'Resist')">{{ state.combat.resistMode==='boost' ? 'Boost' : 'Resist' }} <i>⇄</i></button>
-            <div class="tile-in"><input inputmode="decimal" v-model="state.combat.resistVal" placeholder="0" class="resist-input" aria-label="Resist oder Boost in Prozent"><em>%</em></div>
+          <div class="tile t-hp spin" @pointerdown="hpPointerDown" @pointermove="hpPointerMove" @pointerup="hpPointerUp" @pointercancel="hpPointerUp" @wheel.prevent="hpWheel">
+            <span>Gegner-HP <i class="spin-hint">⇅</i></span>
+            <input inputmode="numeric" v-model="state.combat.hp" :placeholder="fmt(state.settings.hpStart)" class="hp-input" aria-label="Leben des Gegners (wischen zum Drehen)">
+          </div>
+          <div class="tile t-res" :class="{ boost: resistIsBoost, manual: state.combat.resistManual }">
+            <div class="tile-top">
+              <button class="tile-label res-mode" @click="toggleResistMode" :aria-label="'Umschalten, jetzt ' + (resistIsBoost ? 'Boost' : 'Resist')">{{ resistIsBoost ? 'Boost' : 'Resist' }} <i>⇄</i></button>
+              <button v-if="state.combat.resistManual" class="res-tag res-reset" @click="resistAuto" aria-label="Zurück auf automatisch">↺</button>
+              <span v-else-if="state.combat.enemySchool" class="res-tag" title="aus der Gegner-Tabelle">auto</span>
+            </div>
+            <div class="tile-in"><input inputmode="decimal" :value="resistShown" @input="onResistInput" placeholder="0" class="resist-input" aria-label="Resist oder Boost in Prozent"><em>%</em></div>
           </div>
         </div>
         <div class="strip-opts">
@@ -752,6 +824,37 @@ const App = {
       <div class="block about">
         <button class="version" @click="checkForUpdate">Version {{ BUILD }} — auf Update prüfen</button>
         <p class="muted small">Inoffizielles Fan-Werkzeug. Wizard101 ist eine Marke von KingsIsle Entertainment. Kartendaten: Wizard101 Central Wiki, deutsche Namen: wizard101freak-Wiki. Formel: Final Bastion.</p>
+      </div>
+    </template>
+
+    <!-- Gegner -->
+    <template v-else-if="state.settingsTab==='enemy'">
+      <div class="block">
+        <div class="block-title">Gegner-Tabelle</div>
+        <p class="kind-hint">Resist oder Boost, den ein Gegner gegen deine Zauber hat — je nach Boss/Normal und Schule. Im Rechner wird der Wert automatisch gesetzt, sobald du die Gegnerschule antippst.</p>
+        <div class="seg mini enemy-tier">
+          <button :class="{ on: state.enemyEdit.tier==='mob' }" @click="state.enemyEdit.tier='mob'">Normaler Gegner</button>
+          <button :class="{ on: state.enemyEdit.tier==='boss' }" @click="state.enemyEdit.tier='boss'">Boss</button>
+        </div>
+        <div class="chip-row enemy-edit-schools">
+          <span class="row-label">Gegner</span>
+          <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: state.enemyEdit.school===s }]" @click="state.enemyEdit.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
+        </div>
+        <div class="enemy-table">
+          <div class="et-head"><span>Dein Zauber</span><span>gegen {{ schoolName(state.enemyEdit.school) }}{{ state.enemyEdit.tier==='boss' ? '-Boss' : '' }}</span></div>
+          <div v-for="r in enemyRows" :key="r.mine" class="et-row" :class="['s-' + r.mine, { own: r.own, opp: r.opp }]">
+            <span class="et-school"><span v-html="ic(r.mine, 16)"></span>{{ schoolName(r.mine) }}</span>
+            <button class="et-sign" :class="{ boost: r.boost }" @click="setEnemyValue(r.mine, r.abs, !r.boost)">{{ r.boost ? 'Boost' : 'Resist' }}</button>
+            <input inputmode="decimal" :value="r.abs" @change="setEnemyValue(r.mine, $event.target.value, r.boost)" class="et-input" :aria-label="schoolName(r.mine) + ' Prozent'"><em>%</em>
+          </div>
+        </div>
+        <div class="row-actions"><button class="link-btn danger" @click="resetEnemyTable">Standard wiederherstellen</button></div>
+        <p class="muted small">Vorbelegung: Normal 20 % Resist gegen die eigene Schule, 30 % Boost von der Gegenschule (Feuer↔Eis, Sturm↔Mythos, Leben↔Tod). Boss 80 % / 30 % — eine Annahme aus Community-Daten, bitte an echten Kämpfen prüfen.</p>
+      </div>
+      <div class="block">
+        <div class="block-title">Gegner-HP-Drehrad</div>
+        <label class="field"><span>Startwert</span><input inputmode="numeric" v-model.number="state.settings.hpStart" class="hp-start"></label>
+        <p class="kind-hint">Hier beginnt das Rad, wenn das HP-Feld leer ist. Wischen auf dem HP-Feld dreht in 5er-Schritten, schnell wischen springt weiter.</p>
       </div>
     </template>
 

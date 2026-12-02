@@ -1,0 +1,3 @@
+- Gegner-Tabelle (Einstellungen ▸ Gegner): Resist/Boost je Boss/Normal, Gegnerschule und eigener Schule
+- Rechner: Gegnerschule + Boss antippen setzt den Resist automatisch, eigener Wert überschreibt (↺ zurück auf automatisch)
+- Gegner-HP per Drehrad: auf dem HP-Feld hoch/runter wischen (5er-Schritte), Startwert in den Einstellungen
