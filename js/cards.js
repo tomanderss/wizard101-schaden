@@ -16,6 +16,23 @@ export function norm(s) {
 
 export function displayName(c) { return c.de || c.en || c.name || '?'; }
 
+/**
+ * Deutsche Namen anwenden (Nutzerwunsch: automatisch übersetzen, in der App korrigierbar).
+ * Vorrang: eigene Korrektur (user, nach Karten-id) > geprüfte Zuordnung der Karte (c.de)
+ * > deutsches Wiki > automatische Übersetzung > englisch. `deSource` sagt, woher der Name kommt.
+ */
+export function withGerman(c, user = {}, auto = {}) {
+  if (c.custom) return c;
+  const u = user[c.id];
+  if (u) return { ...c, de: u, deSource: 'user' };
+  if (c.de) return { ...c, deSource: c.deSource || 'map' };
+  const w = auto.wiki?.[c.en];
+  if (w) return { ...c, de: w, deSource: 'wiki' };
+  const a = auto.auto?.[c.en];
+  if (a) return { ...c, de: a, deSource: 'auto' };
+  return c;
+}
+
 /** Karten zusammenführen: eigene > Import > ausgeliefert (gleiche id ersetzt). */
 export function mergeCards(bundled = [], imported = [], custom = [], hidden = []) {
   const hide = new Set(hidden);

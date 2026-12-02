@@ -23,6 +23,7 @@ const ASSETS = [
   './data/cards.json',
   './data/names-de.json',
   './data/de-map.json',
+  './data/de-auto.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
