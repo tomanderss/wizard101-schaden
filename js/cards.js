@@ -17,12 +17,41 @@ export function norm(s) {
 export function displayName(c) { return c.de || c.en || c.name || '?'; }
 
 /** Karten zusammenführen: eigene > Import > ausgeliefert (gleiche id ersetzt). */
-export function mergeCards(bundled = [], imported = [], custom = []) {
+export function mergeCards(bundled = [], imported = [], custom = [], hidden = []) {
+  const hide = new Set(hidden);
   const map = new Map();
-  for (const c of bundled) map.set(c.id, c);
-  for (const c of imported) map.set(c.id, c);
+  for (const c of bundled) if (!hide.has(c.id)) map.set(c.id, c);
+  for (const c of imported) if (!hide.has(c.id)) map.set(c.id, { ...c, imported: true });
   for (const c of custom) map.set(c.id, { ...c, custom: true });
   return [...map.values()];
+}
+
+/** Schlüssel für Dubletten: Wiki-Titel bzw. englischer Name (ohne Groß/Klein, Leerzeichen). */
+export function cardKey(c) { return norm(c?.en || c?.id || '').replace(/^spell /, ''); }
+
+/**
+ * Neue Importdatei mit dem vorhandenen Import zusammenführen (Nutzerwunsch: Dateien
+ * nacheinander importieren, keine Karte doppelt). Gleicher Schlüssel → ersetzt,
+ * wenn sich die Werte geändert haben, sonst „schon vorhanden“. Vom Nutzer
+ * gelöschte Karten (hidden) werden übersprungen.
+ */
+export function mergeImported(existing = [], incoming = [], hidden = []) {
+  const hide = new Set(hidden);
+  const map = new Map(existing.map((c) => [cardKey(c), c]));
+  let added = 0, updated = 0, same = 0, skipped = 0;
+  const seen = new Set();
+  for (const c of incoming) {
+    const k = cardKey(c);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    if (hide.has(c.id)) { skipped++; continue; }
+    const old = map.get(k);
+    if (!old) { map.set(k, c); added++; }
+    else if (JSON.stringify(old) !== JSON.stringify(c)) { map.set(k, c); updated++; }
+    else same++;
+  }
+  const cards = [...map.values()].sort((a, b) => (a.en || '').localeCompare(b.en || ''));
+  return { cards, added, updated, same, skipped };
 }
 
 /**

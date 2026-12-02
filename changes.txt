@@ -4,3 +4,5 @@
 - Prisma-Knopf: wandelt den Zauber in die Gegenschule (z. B. Tod → Leben), Resist/Boost und Fallen rechnen mit der neuen Schule
 - Ergebnis zeigt, wie viel Schaden fehlt — normal und kritisch
 - Spanne-Umschalter sitzt jetzt direkt in der Schaden-Kachel (↔)
+- Import: mehrere Exportdateien nacheinander, ohne Dubletten (neu/aktualisiert/schon vorhanden wird angezeigt)
+- Jede Karte einzeln löschbar (auch importierte); gelöschte kommen beim erneuten Import nicht zurück, „Gelöschte wiederherstellen“

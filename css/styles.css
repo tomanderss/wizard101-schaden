@@ -512,3 +512,7 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .rk-step { width: 22px; }
 .enchant-btn.opt { justify-content: flex-start; gap: 4px; }
 .t-dmg .tile-label { letter-spacing: .08em; }
+.del-btn { color: var(--dim); }
+.del-btn:active { color: var(--no); }
+.import-report { margin: 8px 0 4px; font-size: .8rem; color: var(--muted); }
+.import-report b { color: var(--ok); }

@@ -8,7 +8,7 @@
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
 import { evaluate, summarize, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
-import { KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
+import { mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
 import * as Store from './storage.js';
@@ -94,6 +94,8 @@ const state = reactive({
   combat: loadCombat(),
   bundled: [], bundledMeta: null,
   imported: Store.load(KEYS.IMPORTED, null),
+  hidden: Store.load(KEYS.HIDDEN, []) || [],
+  importReport: null,
   custom: Store.load(KEYS.CUSTOM, []) || [],
   images: Store.load(KEYS.IMAGES, {}) || {},
   browse: { query: '', kind: 'damage', school: null },
@@ -113,7 +115,7 @@ const state = reactive({
 });
 if (!state.profiles.some((p) => p.id === state.activeId)) state.activeId = state.profiles[0].id;
 
-const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom));
+const allCards = computed(() => mergeCards(state.bundled, state.imported?.cards || [], state.custom, state.hidden));
 const byId = computed(() => new Map(allCards.value.map((c) => [c.id, c])));
 const counts = computed(() => {
   const o = {};
@@ -209,6 +211,7 @@ watch(() => state.profiles, () => Store.save(KEYS.PROFILES, state.profiles), { d
 watch(() => state.activeId, (v) => Store.save(KEYS.ACTIVE, v));
 watch(() => state.settings, () => Store.save(KEYS.SETTINGS, state.settings), { deep: true });
 watch(() => state.custom, () => Store.save(KEYS.CUSTOM, state.custom), { deep: true });
+watch(() => state.hidden, () => Store.save(KEYS.HIDDEN, state.hidden));
 watch(() => state.images, () => { if (!Store.save(KEYS.IMAGES, state.images)) toast('Speicher voll — Bild nicht gespeichert'); }, { deep: true });
 function flushCombat() { clearTimeout(combatTimer); Store.save(KEYS.COMBAT, state.combat); }
 
@@ -474,21 +477,41 @@ async function importFile(ev) {
         fetch('./data/de-map.json').then((r) => r.json()).catch(() => ({})),
       ]);
       const { cards, skipped } = buildCards(data, de.names || [], manual);
-      const clean = cards.map(({ deGuess, ...c }) => c);
-      state.imported = { meta: { source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString(), skipped: skipped.length }, cards: clean };
-      if (!Store.save(KEYS.IMPORTED, state.imported)) toast('Speicher voll — Import gilt nur bis zum Neustart');
-      log('storage', 'Wiki-Export importiert', { cards: clean.length, skipped: skipped.length, tookMs: Math.round(performance.now() - t0) });
-      toast(`${clean.length} Karten importiert`);
+      addImported(cards.map(({ deGuess, ...c }) => c), data, skipped.length, t0);
     } else if (Array.isArray(data.cards)) {
-      state.imported = { meta: { source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString() }, cards: data.cards };
-      Store.save(KEYS.IMPORTED, state.imported);
-      log('storage', 'Kartendatei importiert', { cards: data.cards.length });
-      toast(`${data.cards.length} Karten importiert`);
+      addImported(data.cards, data, 0, t0);
     } else throw new Error('unbekanntes Dateiformat');
   } catch (e) {
     log('error', 'Import fehlgeschlagen', e);
     toast('Import fehlgeschlagen: ' + e.message);
   } finally { state.busy = ''; }
+}
+/** Neue Karten zum bisherigen Import hinzufügen — ohne Dubletten (Nutzerwunsch). */
+function addImported(incoming, data, unreadable, t0) {
+  const r = mergeImported(state.imported?.cards || [], incoming, state.hidden);
+  state.imported = { meta: { ...(state.imported?.meta || {}), source: data.source, exportedAt: data.exportedAt, importedAt: new Date().toISOString(), files: (state.imported?.meta?.files || 0) + 1 }, cards: r.cards };
+  if (!Store.save(KEYS.IMPORTED, state.imported)) toast('Speicher voll — Import gilt nur bis zum Neustart');
+  log('storage', 'Kartendaten importiert', { incoming: incoming.length, added: r.added, updated: r.updated, same: r.same, deletedSkipped: r.skipped, unreadable, total: r.cards.length, tookMs: Math.round(performance.now() - t0) });
+  const parts = [`${r.added} neu`];
+  if (r.updated) parts.push(`${r.updated} aktualisiert`);
+  if (r.same) parts.push(`${r.same} schon vorhanden`);
+  if (r.skipped) parts.push(`${r.skipped} von dir gelöscht`);
+  state.importReport = { ...r, cards: undefined, unreadable, total: r.cards.length };
+  toast('Import: ' + parts.join(' · '));
+}
+/** Einzelne Karte löschen — eigene, importierte und ausgelieferte. */
+function deleteCard(c) {
+  if (!confirm(`„${displayName(c)}“ löschen?`)) return;
+  if (c.custom) { state.custom = state.custom.filter((x) => x.id !== c.id); }
+  else {
+    if (state.imported?.cards) { state.imported.cards = state.imported.cards.filter((x) => x.id !== c.id); Store.save(KEYS.IMPORTED, state.imported); }
+    if (!state.hidden.includes(c.id)) state.hidden = [...state.hidden, c.id];
+  }
+  log('app', 'Karte gelöscht', { id: c.id, custom: !!c.custom });
+  toast('Gelöscht');
+}
+function restoreHidden() {
+  state.hidden = []; toast('Gelöschte Karten werden bei ausgelieferten Daten und beim nächsten Import wieder angezeigt');
 }
 function clearImported() {
   if (!confirm('Importierte Kartendaten löschen?')) return;
@@ -604,7 +627,7 @@ const App = {
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
-      resetCurve, exportBackup, importFile, clearImported, copyBookmarklet, exportLogToFile,
+      resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
     };
   },
@@ -837,6 +860,7 @@ const App = {
             <button class="icon-btn small" @click="useCard(c)" aria-label="Im Rechner verwenden" v-html="ic('plus', 18)"></button>
             <button v-if="c.custom" class="icon-btn small edit-btn" @click="editCustom(c)" aria-label="Bearbeiten" v-html="ic('edit', 16)"></button>
             <button v-else class="icon-btn small img-btn" @click="chooseImageFor(c)" :aria-label="cardImg(c) ? 'Bild ersetzen' : 'Bild hinzufügen'" v-html="ic('image', 16)"></button>
+            <button class="icon-btn small del-btn" @click="deleteCard(c)" :aria-label="displayName(c) + ' löschen'" v-html="ic('trash', 16)"></button>
           </div>
           <div v-if="!browseResults.length" class="empty">
             <p>Keine Karten in dieser Auswahl.</p>
@@ -866,6 +890,9 @@ const App = {
           <button class="btn ghost" @click="copyBookmarklet"><span v-html="ic('copy', 16)"></span> Lesezeichen kopieren</button>
           <label class="btn"><span v-html="ic('upload', 16)"></span> Datei importieren<input type="file" accept="application/json,.json" @change="importFile" hidden class="import-input"></label>
         </div>
+        <p v-if="state.importReport" class="import-report">Letzter Import: <b>{{ state.importReport.added }}</b> neu<span v-if="state.importReport.updated"> · {{ state.importReport.updated }} aktualisiert</span><span v-if="state.importReport.same"> · {{ state.importReport.same }} schon vorhanden</span><span v-if="state.importReport.skipped"> · {{ state.importReport.skipped }} von dir gelöscht</span><span v-if="state.importReport.unreadable"> · {{ state.importReport.unreadable }} nicht lesbar</span> — jetzt {{ state.importReport.total }} importierte Karten.</p>
+        <p class="kind-hint">Mehrere Exportdateien einfach nacheinander importieren: Karten, die es schon gibt, werden nicht doppelt angelegt.</p>
+        <button v-if="state.hidden.length" class="btn ghost restore-hidden" @click="restoreHidden">Gelöschte Karten wiederherstellen ({{ state.hidden.length }})</button>
         <button v-if="state.imported" class="btn ghost" @click="clearImported">Importierte Daten löschen</button>
       </div>
     </template>

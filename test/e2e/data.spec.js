@@ -36,10 +36,34 @@ test('Wiki-Export importieren: Karten sofort in der Übersicht', async ({ page }
   ] }));
   await openSettings(page, 'cards');
   await page.locator('.import-input').setInputFiles(file);
-  await expect(page.locator('.toast')).toContainText('2 Karten importiert');
+  await expect(page.locator('.toast')).toContainText('2 neu');
   await expect(page.locator('.browse-row')).toHaveCount(1);
   await page.locator('.browse-row .icon-btn').first().click();
   await expect(page.locator('.res-normal')).toHaveText('525 – 605');
+});
+
+test('Mehrere Exportdateien nacheinander: keine Dubletten; einzelne Karten löschen bleibt beim Re-Import gelöscht', async ({ page }) => {
+  await open(page, { cards: { cards: [] } });
+  const page1 = { title: 'Spell:Banshee', format: 'fields', name: 'Banshee', school: 'Death', pips: '3 Pip', type: 'Damage Spell', description: 'Deals 245-305 Death Damage' };
+  const page2 = { title: 'Spell:Anubis', format: 'fields', name: 'Anubis', school: 'Death', pips: '7 Pip', type: 'Damage Spell', description: 'Deals 665 Death Damage' };
+  const f1 = join(tmp, 'teil1.json'), f2 = join(tmp, 'teil2.json');
+  writeFileSync(f1, JSON.stringify({ kind: 'w101-wiki-export', v: 3, pages: [page1] }));
+  writeFileSync(f2, JSON.stringify({ kind: 'w101-wiki-export', v: 3, pages: [page1, page2] }));
+  await openSettings(page, 'cards');
+  await page.locator('.import-input').setInputFiles(f1);
+  await expect(page.locator('.toast')).toContainText('1 neu');
+  await page.locator('.import-input').setInputFiles(f2);
+  await expect(page.locator('.import-report')).toContainText('1 neu · 1 schon vorhanden');
+  await expect(page.locator('.browse-row')).toHaveCount(2);
+  page.once('dialog', (d) => d.accept());
+  await page.locator('.browse-row', { hasText: 'Anubis' }).locator('.del-btn').click();
+  await expect(page.locator('.browse-row')).toHaveCount(1);
+  await page.locator('.import-input').setInputFiles(f2);
+  await expect(page.locator('.import-report')).toContainText('1 von dir gelöscht');
+  await expect(page.locator('.browse-row')).toHaveCount(1);
+  await page.locator('.restore-hidden').click();
+  await page.locator('.import-input').setInputFiles(f2);
+  await expect(page.locator('.browse-row')).toHaveCount(2);
 });
 
 test('eigene Karte anlegen (Klinge) und nutzen', async ({ page }) => {
