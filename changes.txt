@@ -1,0 +1,1 @@
+- iPad: eigener Ziffernblock statt voller Tastatur (Einstellungen ▸ Daten ▸ Zahleneingabe: Auto/Eigener Block/Systemtastatur)

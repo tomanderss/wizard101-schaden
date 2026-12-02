@@ -60,7 +60,7 @@ export function loadProfiles() {
 
 // ── Einstellungen ───────────────────────────────────────────────────────────
 export function defaultSettings() {
-  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyRules: sanitizeRules(null), enemyOverrides: { mob: {}, boss: {} } };
+  return { curve: JSON.parse(JSON.stringify(DEFAULT_CURVE)), showSteps: false, enemyRules: sanitizeRules(null), enemyOverrides: { mob: {}, boss: {} }, numpad: 'auto' };
 }
 export function loadSettings() {
   const s = load(KEYS.SETTINGS, {}) || {};

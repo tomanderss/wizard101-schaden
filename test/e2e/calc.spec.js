@@ -342,3 +342,31 @@ test('Alte Gegner-Tabelle wird übernommen (nur echte Abweichungen als Korrektur
   await expect(page.locator('.resist-input')).toHaveValue('20');
   expect(await page.evaluate(() => JSON.stringify(window.__w1s.state.settings.enemyOverrides))).toBe(JSON.stringify({ mob: { fire: { life: 25 } }, boss: {} }));
 });
+
+test('Eigener Ziffernblock: ersetzt die Systemtastatur, tippt live, Komma nur bei Prozent, Weiter/Fertig', async ({ page }) => {
+  await open(page, { storage: { w1s_settings: { numpad: 'on' } } });
+  await expect(page.locator('.hp-input')).toHaveAttribute('inputmode', 'none');
+  await page.locator('.base-input').click();
+  await expect(page.locator('.numpad')).toBeVisible();
+  for (const k of ['1', '0', '0', '0']) await page.locator('.np-key', { hasText: new RegExp(`^${k}$`) }).click();
+  await expect(page.locator('.base-input')).toHaveValue('1000');
+  await expect(page.locator('.np-comma')).toBeDisabled();
+  await page.locator('.np-next').click();
+  await expect(page.locator('.hp-input')).toBeFocused();
+  for (const k of ['4', '5', '0', '0']) await page.locator('.np-key', { hasText: new RegExp(`^${k}$`) }).click();
+  await page.locator('.np-back').click();
+  await expect(page.locator('.hp-input')).toHaveValue('450');
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.locator('.res-verdict')).toContainText('Reicht sicher');
+  await page.locator('.resist-input').click();
+  await expect(page.locator('.np-comma')).toBeEnabled();
+  await page.locator('.np-done').click();
+  await expect(page.locator('.numpad')).toHaveCount(0);
+});
+
+test('Ziffernblock „Auto“ bleibt auf dem iPhone aus', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.hp-input')).toHaveAttribute('inputmode', 'numeric');
+  await page.locator('.hp-input').click();
+  await expect(page.locator('.numpad')).toHaveCount(0);
+});

@@ -18,6 +18,7 @@ import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
 import { enemyResist, cellValue, pairKind, setOverride, clearOverride, overrideCount, rulesFromRank, DEFAULT_RULES, sanitizeRules } from './resists.js';
+import { padWanted, applyKey } from './numpad.js';
 import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES, favCardsFirst, toggleFavCard } from './favorites.js';
 
 const { KEYS } = Store;
@@ -104,6 +105,7 @@ const state = reactive({
   updateReady: false,
   enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
   enemyRank: 3,
+  pad: null,         // eigener Ziffernblock: { label, decimal } solange ein Feld aktiv ist
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
@@ -242,6 +244,54 @@ function onResistInput(e, mode = 'resist') {
 function resistAuto() { state.combat.resistManual = false; state.combat.resistVal = ''; }
 function pickEnemySchool(s) { state.combat.enemySchool = state.combat.enemySchool === s ? null : s; }
 
+
+// ── Eigener Ziffernblock (iPad: keine reine Zahlentastatur im System) ──
+const PAD_SEL = 'input[inputmode="numeric"], input[inputmode="decimal"], input[data-im]';
+const padActive = computed(() => padWanted(state.settings.numpad, navigator));
+let padEl = null, padFresh = false, padSyncRaf = 0;
+/** Zahlenfelder bekommen inputmode="none" (keine Systemtastatur) bzw. ihren Modus zurück. */
+function syncPadInputs() {
+  padSyncRaf = 0;
+  for (const el of document.querySelectorAll(PAD_SEL)) {
+    if (padActive.value) { if (!el.dataset.im) el.dataset.im = el.inputMode; el.inputMode = 'none'; }
+    else if (el.dataset.im) { el.inputMode = el.dataset.im; delete el.dataset.im; }
+  }
+}
+const schedulePadSync = () => { if (!padSyncRaf) padSyncRaf = requestAnimationFrame(syncPadInputs); };
+function padLabelOf(el) {
+  return el.getAttribute('aria-label') || el.closest('label')?.querySelector('span')?.textContent?.trim() || 'Zahl';
+}
+function onPadFocus(e) {
+  const el = e.target;
+  if (!padActive.value || !(el instanceof HTMLInputElement) || !el.matches(PAD_SEL)) return;
+  padEl = el; padFresh = true;
+  state.pad = { label: padLabelOf(el), decimal: (el.dataset.im || el.inputMode) === 'decimal' };
+}
+function onPadBlur() {
+  setTimeout(() => {
+    if (padEl && document.activeElement !== padEl) { padEl.dispatchEvent(new Event('change', { bubbles: true })); padEl = null; state.pad = null; }
+  }, 0);
+}
+function padPress(key) {
+  if (!padEl) return;
+  padEl.value = applyKey(padEl.value, key, { decimal: state.pad?.decimal, fresh: padFresh });
+  padFresh = false;
+  padEl.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function padNext() {
+  if (!padEl) return;
+  const all = [...document.querySelectorAll(PAD_SEL)].filter((el) => el.offsetParent);
+  const next = all[all.indexOf(padEl) + 1];
+  padEl.dispatchEvent(new Event('change', { bubbles: true }));
+  if (next) next.focus(); else padEl.blur();
+}
+function padDone() { padEl?.blur(); }
+function initNumpad() {
+  document.addEventListener('focusin', onPadFocus);
+  document.addEventListener('focusout', onPadBlur);
+  new MutationObserver(schedulePadSync).observe(document.getElementById('app'), { childList: true, subtree: true });
+  watch(padActive, (v) => { syncPadInputs(); if (!v) { padEl?.blur(); state.pad = null; } log('app', 'Ziffernblock', { aktiv: v, modus: state.settings.numpad }); }, { immediate: true });
+}
 
 // ── Gegner-Tabelle (Einstellungen) ──
 const PAIR_LABEL = { own: 'eigene Schule', opp: 'Gegenschule', balance: 'Balance-Schwäche', other: '' };
@@ -537,7 +587,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -800,6 +850,15 @@ const App = {
     <!-- Daten -->
     <template v-else-if="state.settingsTab==='data'">
       <div class="block">
+        <div class="block-title">Zahleneingabe</div>
+        <div class="seg mini numpad-mode">
+          <button :class="{ on: state.settings.numpad==='auto' }" @click="state.settings.numpad='auto'">Auto (iPad)</button>
+          <button :class="{ on: state.settings.numpad==='on' }" @click="state.settings.numpad='on'">Eigener Block</button>
+          <button :class="{ on: state.settings.numpad==='off' }" @click="state.settings.numpad='off'">Systemtastatur</button>
+        </div>
+        <p class="kind-hint">Das iPad hat keine reine Zahlentastatur. „Auto“ zeigt dort einen eigenen Ziffernblock, auf dem iPhone die Zahlentastatur des Systems.</p>
+      </div>
+      <div class="block">
         <div class="block-title">Sicherung</div>
         <p class="muted small">Die Sicherung enthält alles: Profile, Einstellungen, eigene Karten, importierte Kartendaten, die aktuelle Auswahl im Rechner und das Diagnoseprotokoll. Einspielen ersetzt den kompletten Stand.</p>
         <div class="btn-row">
@@ -1010,6 +1069,16 @@ const App = {
       </div>
     </div>
   </transition>
+  <div v-if="state.pad" class="numpad" @pointerdown.prevent @mousedown.prevent role="group" :aria-label="'Ziffernblock: ' + state.pad.label">
+    <div class="np-head"><span>{{ state.pad.label }}</span><button class="np-next" @click="padNext">Weiter ›</button></div>
+    <div class="np-keys">
+      <button v-for="k in ['1','2','3','4','5','6','7','8','9']" :key="k" class="np-key" @click="padPress(k)">{{ k }}</button>
+      <button class="np-key np-comma" :disabled="!state.pad.decimal" @click="padPress(',')">{{ state.pad.decimal ? ',' : '' }}</button>
+      <button class="np-key" @click="padPress('0')">0</button>
+      <button class="np-key np-back" @click="padPress('back')" aria-label="Löschen">⌫</button>
+    </div>
+    <button class="btn primary np-done" @click="padDone">Fertig</button>
+  </div>
   <div v-if="state.busy" class="busy"><div class="spinner"></div><p>{{ state.busy }}</p></div>
   <transition name="fade"><div v-if="state.toast" class="toast" :key="state.toastKey">{{ state.toast }}</div></transition>
 </div>`,
@@ -1026,6 +1095,7 @@ function initDiagnostics() {
 async function init() {
   const t0 = performance.now();
   initDiagnostics();
+  initNumpad();
   // Den vollständigen Stand einmal festschreiben, damit die Sicherung auch
   // Standardwerte (Profil, aktives Profil, Formel) enthält.
   Store.save(KEYS.PROFILES, state.profiles); Store.save(KEYS.ACTIVE, state.activeId); Store.save(KEYS.SETTINGS, state.settings);
