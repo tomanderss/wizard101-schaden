@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.29';
-export const BUILD_HASH = 'a026ad7';
+export const BUILD      = '0.30';
+export const BUILD_HASH = 'c91433f';
 
 export const CHANGELOG = [
+  {
+    "version": "0.30",
+    "date": "02.12.2026",
+    "changes": [
+      "- „Flach“ heißt jetzt „absolut“; der absolute Resist ist aus dem Schnellrechner nach Einstellungen ▸ Gegner gewandert (für PvE-Gegner sind keine Werte bekannt, Standard 0)"
+    ]
+  },
   {
     "version": "0.29",
     "date": "02.12.2026",
