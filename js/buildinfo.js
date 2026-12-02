@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.15';
-export const BUILD_HASH = '33b990d';
+export const BUILD      = '0.16';
+export const BUILD_HASH = 'd056bd5';
 
 export const CHANGELOG = [
+  {
+    "version": "0.16",
+    "date": "02.12.2026",
+    "changes": [
+      "- Rechner kompakter: Schaden, Gegner-HP und Resist stehen nebeneinander, alles ohne Scrollen sichtbar",
+      "- Update-Hinweis erscheint jetzt in der Bildschirmmitte und auch ohne manuelle Prüfung (beim Start, beim Zurückkehren, alle 30 Minuten)"
+    ]
+  },
   {
     "version": "0.15",
     "date": "02.12.2026",
