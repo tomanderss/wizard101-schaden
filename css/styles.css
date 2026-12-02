@@ -522,3 +522,6 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .res-dotverdict.dv-crit { color: var(--crit); }
 .res-dotverdict.dv-no { color: var(--no); }
 .auto-badge { opacity: .7; }
+.res-dottotal { font-size: .74rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.res-dottotal b { color: var(--text); }
+.res-dottotal .dot-sum-crit { color: var(--crit); }

@@ -7,7 +7,7 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, summarize, dotVerdict, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
+import { evaluate, summarize, dotVerdict, dotTotals, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
 import { withGerman, mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
@@ -185,6 +185,7 @@ const result = computed(() => {
 
 const summary = computed(() => summarize(result.value, state.combat.hp));
 const dotSummary = computed(() => dotVerdict(result.value, state.combat.hp));
+const dotSum = computed(() => dotTotals(result.value));
 const fmtFactor = (f) => (f == null ? '' : '×' + f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 // Favoriten (★ in der Auswahl, settings.favCards) stehen immer oben — auch
@@ -650,7 +651,7 @@ const App = {
   components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, summary, dotSummary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
+      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
@@ -802,14 +803,15 @@ const App = {
             <span v-if="summary.missing && (summary.missing.normal.best || summary.missing.crit.best)" class="res-missing">
               fehlt <b class="miss-normal">{{ summary.missing.normal.best ? fmt(summary.missing.normal.best) : '–' }}</b> · Krit <b class="miss-crit">{{ summary.missing.crit.best ? fmt(summary.missing.crit.best) : 'reicht' }}</b>
             </span>
-            <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
+            <span v-if="dotSum" class="res-dottotal">Gesamt mit DoT <b class="dot-sum">{{ range(dotSum.normal) }}</b> · Krit <b class="dot-sum-crit">{{ range(dotSum.crit) }}</b></span>
+        <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
           </div>
         </div>
       </template>
       <div v-else-if="result && result.dot" class="res-main">
         <div class="res-top"><span class="res-label">Schaden über Zeit</span></div>
         <div class="res-val"><anim-num :v="result.dot.perRound" /><span class="dash"> je Runde</span></div>
-        <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit <b>{{ fmt(result.dot.critPerRound) }}</b>/R</span></div>
+        <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit gesamt <b>{{ fmt(result.dot.critTotal) }}</b></span></div>
         <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
