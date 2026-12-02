@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.24';
-export const BUILD_HASH = '3ec74a5';
+export const BUILD      = '0.25';
+export const BUILD_HASH = '3a53c8a';
 
 export const CHANGELOG = [
+  {
+    "version": "0.25",
+    "date": "02.12.2026",
+    "changes": [
+      "- iPad: eigener Ziffernblock statt voller Tastatur (Einstellungen ▸ Daten ▸ Zahleneingabe: Auto/Eigener Block/Systemtastatur)",
+      "- Einstellungen ▸ Daten: „Alle Änderungen anzeigen“ öffnet den kompletten Änderungsverlauf"
+    ]
+  },
   {
     "version": "0.24",
     "date": "02.12.2026",

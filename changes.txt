@@ -1,2 +1,0 @@
-- iPad: eigener Ziffernblock statt voller Tastatur (Einstellungen ▸ Daten ▸ Zahleneingabe: Auto/Eigener Block/Systemtastatur)
-- Einstellungen ▸ Daten: „Alle Änderungen anzeigen“ öffnet den kompletten Änderungsverlauf
