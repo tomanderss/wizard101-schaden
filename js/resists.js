@@ -123,16 +123,3 @@ export function rulesFromRank(rules, rank) {
   r.boss = { ...r.boss, own: Math.min(80, v + 20), opp: v, balance: v };
   return r;
 }
-
-// ── Gegner-HP-Drehrad ──────────────────────────────────────────────────────
-export const HP_STEP = 5;
-/** Schrittweite je Rast abhängig von der Wischgeschwindigkeit (px/ms). */
-export function spinMultiplier(speed) {
-  const v = Math.abs(speed);
-  return v < 0.25 ? 1 : v < 0.6 ? 4 : v < 1.2 ? 20 : 100;
-}
-/** Neuer HP-Wert: auf 5er gerastet, nie negativ. */
-export function spinHp(current, steps, mult = 1) {
-  const base = Math.round((Number(current) || 0) / HP_STEP) * HP_STEP;
-  return Math.max(0, base + steps * mult * HP_STEP);
-}

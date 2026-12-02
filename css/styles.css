@@ -404,9 +404,6 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .tile-top .res-reset { min-height: 0; height: 18px; width: 22px; padding: 0; font-size: .8rem; line-height: 18px; color: var(--acc); background: var(--acc-soft); text-transform: none; }
 .enemy-chip { width: 28px; height: 28px; }
 .boss-chip { height: 28px; padding: 0 9px; flex: none; }
-.tile.spin { touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
-.tile.spin input:not(:focus) { pointer-events: none; }
-.spin-hint { font-style: normal; color: var(--dim); letter-spacing: 0; }
 .enemy-tier { margin-top: 10px; }
 .enemy-table { margin-top: 8px; }
 .et-head { display: flex; justify-content: space-between; font-size: .66rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); padding: 4px 2px; }
@@ -430,11 +427,6 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .enemy-sep { width: 1px; height: 18px; background: var(--stroke-2); flex: none; }
 .enemy-row .boss-chip { height: 28px; padding: 0 10px; flex: none; }
 
-/* ── HP-Kachel: Tippen = Drehrad, Tastatur-Knopf ── */
-.t-hp .tile-top { justify-content: space-between; }
-.hp-label { width: auto; color: var(--muted); }
-.hp-kbd { flex: none; width: 26px; height: 22px; margin: -4px -4px 0 0; border-radius: 7px; display: grid; place-items: center; color: var(--muted); background: rgba(255,255,255,.06); }
-.t-hp.open { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 
 /* ── Resist UND Boost gleichzeitig ── */
 .rb-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 36px; flex: none; }
@@ -448,21 +440,6 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .t-res { padding-left: 6px; padding-right: 6px; }
 .t-res .tile-label { color: var(--muted); letter-spacing: .06em; }
 
-/* ── Ziffernwalzen ── */
-.hp-wheel { animation: popIn .25s var(--ease); }
-.hw-head { display: flex; align-items: baseline; justify-content: space-between; font-size: .66rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
-.hw-head b { font-size: 1.3rem; letter-spacing: -.01em; color: var(--text); font-variant-numeric: tabular-nums; }
-.hw-cols { position: relative; display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 6px; height: 108px; }
-.hw-band { position: absolute; left: 0; right: 0; top: 36px; height: 36px; border-radius: 10px; background: var(--acc-soft); border: 1px solid var(--acc-line); pointer-events: none; }
-.wcol { position: relative; width: 40px; height: 108px; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; padding: 36px 0; box-sizing: border-box; overscroll-behavior: contain; touch-action: pan-y;
-  scroll-padding-top: 36px; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
-.wcol::-webkit-scrollbar { display: none; }
-.wd { height: 36px; line-height: 36px; text-align: center; scroll-snap-align: start; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.wcol.five .wd { color: var(--acc); }
-.hw-dot { font-size: 1.5rem; font-weight: 800; color: var(--dim); align-self: center; }
-.hw-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-.hw-actions .link-btn { display: flex; align-items: center; gap: 6px; }
-.hw-done { min-width: 96px; }
 .rb-top { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; }
 .rb-top .tile-label { width: auto; padding-left: 4px; letter-spacing: .04em; font-size: .56rem; }
 .rb-l-res { color: color-mix(in srgb, var(--no) 75%, var(--muted)); }
