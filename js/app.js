@@ -17,7 +17,7 @@ import { log, exportLogToFile } from './debuglog.js';
 import { BUILD, CHANGELOG } from './buildinfo.js';
 import { newEntries } from './versions.js';
 import { checkRegistration, watchRegistration, silentCheck } from './updates.js';
-import { enemyResist, setEnemyResist, defaultEnemyTable, spinHp, spinMultiplier, OPPOSITE } from './resists.js';
+import { enemyResist, cellValue, pairKind, setOverride, clearOverride, overrideCount, rulesFromRank, DEFAULT_RULES, sanitizeRules, spinHp, spinMultiplier } from './resists.js';
 import { favoritesFor, toggleFavorite, cleanPct, DEFAULT_FAVORITES, favCardsFirst, toggleFavCard } from './favorites.js';
 
 const { KEYS } = Store;
@@ -103,6 +103,7 @@ const state = reactive({
   busy: '',
   updateReady: false,
   enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
+  enemyRank: 3,
   hpWheel: false,    // Ziffernwalzen für Gegner-HP offen
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
@@ -128,7 +129,7 @@ const stats = computed(() => profile.value.stats[school.value] || { damage: 0, f
 const enchant = computed(() => (state.combat.enchant ? byId.value.get(state.combat.enchant) || null : null));
 const enchantList = computed(() => allCards.value.filter((c) => c.kind === 'enchant').sort((a, b) => (a.flat || 0) - (b.flat || 0)));
 /** Resist aus der Gegner-Tabelle (Boss/Normal × Gegnerschule × eigene Schule). */
-const autoResist = computed(() => enemyResist(state.settings.enemyTable, state.combat.boss, state.combat.enemySchool, school.value));
+const autoResist = computed(() => enemyResist(state.settings.enemyRules, state.settings.enemyOverrides, state.combat.boss, state.combat.enemySchool, school.value));
 const resistValue = computed(() => {
   if (!state.combat.resistManual) return autoResist.value;
   const v = Math.abs(Number(String(state.combat.resistVal).replace(',', '.')) || 0);
@@ -312,14 +313,32 @@ function hpWheel(e) {
 }
 
 // ── Gegner-Tabelle (Einstellungen) ──
+const PAIR_LABEL = { own: 'eigene Schule', opp: 'Gegenschule', balance: 'Balance-Schwäche', other: '' };
 const enemyRows = computed(() => SCHOOLS.map((mine) => {
-  const v = state.settings.enemyTable[state.enemyEdit.tier][state.enemyEdit.school][mine];
-  return { mine, abs: Math.abs(v), boost: v < 0, own: mine === state.enemyEdit.school, opp: OPPOSITE[state.enemyEdit.school] === mine };
+  const c = cellValue(state.settings.enemyRules, state.settings.enemyOverrides, state.enemyEdit.tier, state.enemyEdit.school, mine);
+  const kind = pairKind(state.enemyEdit.school, mine);
+  return { mine, abs: Math.abs(c.value), boost: c.value < 0, manual: c.source === 'manual', formula: c.formula, kind, kindLabel: PAIR_LABEL[kind] };
 }));
+const overrides = computed(() => overrideCount(state.settings.enemyOverrides));
+/** Manuelle Korrektur eines Feldes (bleibt, auch wenn die Formel sich ändert). */
 function setEnemyValue(mine, abs, boost) {
-  state.settings.enemyTable = setEnemyResist(state.settings.enemyTable, state.enemyEdit.tier, state.enemyEdit.school, mine, abs, boost ? -1 : 1);
+  state.settings.enemyOverrides = setOverride(state.settings.enemyOverrides, state.enemyEdit.tier, state.enemyEdit.school, mine, abs, boost ? -1 : 1);
 }
-function resetEnemyTable() { state.settings.enemyTable = defaultEnemyTable(); toast('Gegner-Tabelle zurückgesetzt'); log('app', 'Gegner-Tabelle zurückgesetzt'); }
+function resetEnemyCell(mine) { state.settings.enemyOverrides = clearOverride(state.settings.enemyOverrides, state.enemyEdit.tier, state.enemyEdit.school, mine); }
+function setRule(key, v) {
+  const r = sanitizeRules(state.settings.enemyRules);
+  r[state.enemyEdit.tier][key] = v;
+  state.settings.enemyRules = sanitizeRules(r);
+}
+function applyRank() {
+  state.settings.enemyRules = rulesFromRank(state.settings.enemyRules, state.enemyRank);
+  toast(`Formel aus Rang ${state.enemyRank} übernommen`); log('app', 'Gegner-Formel aus Rang', { rank: state.enemyRank });
+}
+function resetEnemyTable() {
+  state.settings.enemyRules = sanitizeRules(null); state.settings.enemyOverrides = { mob: {}, boss: {} };
+  toast('Formel und Korrekturen zurückgesetzt'); log('app', 'Gegner-Tabelle zurückgesetzt');
+}
+function clearAllOverrides() { state.settings.enemyOverrides = { mob: {}, boss: {} }; toast('Alle Korrekturen entfernt'); }
 
 function openPicker(mode, kind = null) {
   const kinds = kind === 'pos' ? POS_KINDS : kind === 'neg' ? NEG_KINDS : null;
@@ -587,7 +606,7 @@ const App = {
       state, profile, card, attack, summary, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, displayName, cardSummary, range, verdictText, stepText, modLabel,
-      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, hpKeyboard, openHpWheel, closeHpWheel, onWheelScroll, WHEEL_COLS, wheelDigits, pickEnemySchool, hpPointerDown, hpPointerMove, hpPointerUp, hpWheel, enemyRows, setEnemyValue, resetEnemyTable, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
+      isFavCard, toggleCardFav, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, hpKeyboard, openHpWheel, closeHpWheel, onWheelScroll, WHEEL_COLS, wheelDigits, pickEnemySchool, hpPointerDown, hpPointerMove, hpPointerUp, hpWheel, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, applyRank, overrides, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
@@ -891,26 +910,47 @@ const App = {
     <!-- Gegner -->
     <template v-else-if="state.settingsTab==='enemy'">
       <div class="block">
-        <div class="block-title">Gegner-Tabelle</div>
-        <p class="kind-hint">Resist oder Boost, den ein Gegner gegen deine Zauber hat — je nach Boss/Normal und Schule. Im Rechner wird der Wert automatisch gesetzt, sobald du die Gegnerschule antippst.</p>
+        <div class="block-title">Gegner: Resist &amp; Boost</div>
+        <p class="kind-hint">Im Rechner wird der Wert automatisch gesetzt, sobald du die Gegnerschule antippst. Grundlage ist eine Formel; einzelne Felder kannst du darunter korrigieren.</p>
         <div class="seg mini enemy-tier">
           <button :class="{ on: state.enemyEdit.tier==='mob' }" @click="state.enemyEdit.tier='mob'">Normaler Gegner</button>
           <button :class="{ on: state.enemyEdit.tier==='boss' }" @click="state.enemyEdit.tier='boss'">Boss</button>
         </div>
+        <div class="rule-grid">
+          <label class="rule"><span>Eigene Schule <b class="neg">Resist</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].own" @change="setRule('own', $event.target.value)" class="rule-own"><em>%</em></span></label>
+          <label class="rule"><span>Gegenschule <b class="pos">Boost</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].opp" @change="setRule('opp', $event.target.value)" class="rule-opp"><em>%</em></span></label>
+          <label class="rule"><span>Balance-Gegner: Tod/Mythos/Leben <b class="pos">Boost</b></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].balance" @change="setRule('balance', $event.target.value)" class="rule-bal"><em>%</em></span></label>
+          <label class="rule"><span>Alle anderen <i>(+ Resist / − Boost)</i></span><span class="rule-in"><input inputmode="numeric" :value="state.settings.enemyRules[state.enemyEdit.tier].other" @change="setRule('other', $event.target.value)" class="rule-other"><em>%</em></span></label>
+        </div>
+        <div class="rank-row">
+          <span class="muted small">Aus Gegner-Rang berechnen (Normal 10·(Rang−1) %, Boss +20 bis 80 %)</span>
+          <span class="rank-in"><button class="step" @click="state.enemyRank=Math.max(1,state.enemyRank-1)">−</button><b>{{ state.enemyRank }}</b><button class="step" @click="state.enemyRank=Math.min(20,state.enemyRank+1)">+</button></span>
+          <button class="btn small ghost rank-apply" @click="applyRank">Übernehmen</button>
+        </div>
+        <p class="muted small">Quelle: Community-Wiki und Foren (keine offizielle Tabelle). Gegenschulen: Feuer↔Eis, Sturm↔Mythos, Leben↔Tod.</p>
+      </div>
+
+      <div class="block">
+        <div class="block-title">Tabelle <span class="hint">{{ overrides ? overrides + ' korrigiert' : 'alles aus der Formel' }}</span></div>
         <div class="chip-row enemy-edit-schools">
           <span class="row-label">Gegner</span>
           <button v-for="s in SCHOOLS" :key="s" class="chip school-chip" :class="['s-' + s, { on: state.enemyEdit.school===s }]" @click="state.enemyEdit.school=s" v-html="ic(s, 16)" :aria-label="schoolName(s)"></button>
         </div>
         <div class="enemy-table">
           <div class="et-head"><span>Dein Zauber</span><span>gegen {{ schoolName(state.enemyEdit.school) }}{{ state.enemyEdit.tier==='boss' ? '-Boss' : '' }}</span></div>
-          <div v-for="r in enemyRows" :key="r.mine" class="et-row" :class="['s-' + r.mine, { own: r.own, opp: r.opp }]">
-            <span class="et-school"><span v-html="ic(r.mine, 16)"></span>{{ schoolName(r.mine) }}</span>
+          <div v-for="r in enemyRows" :key="r.mine" class="et-row" :class="['s-' + r.mine, 'k-' + r.kind, { manual: r.manual }]">
+            <span class="et-school"><span v-html="ic(r.mine, 16)"></span><span class="et-name">{{ schoolName(r.mine) }}<small v-if="r.kindLabel">{{ r.kindLabel }}</small></span></span>
             <button class="et-sign" :class="{ boost: r.boost }" @click="setEnemyValue(r.mine, r.abs, !r.boost)">{{ r.boost ? 'Boost' : 'Resist' }}</button>
             <input inputmode="decimal" :value="r.abs" @change="setEnemyValue(r.mine, $event.target.value, r.boost)" class="et-input" :aria-label="schoolName(r.mine) + ' Prozent'"><em>%</em>
+            <button v-if="r.manual" class="et-src manual" @click="resetEnemyCell(r.mine)" :aria-label="'Korrektur entfernen, Formel: ' + r.formula">↺</button>
+            <span v-else class="et-src" title="aus der Formel">f</span>
           </div>
         </div>
-        <div class="row-actions"><button class="link-btn danger" @click="resetEnemyTable">Standard wiederherstellen</button></div>
-        <p class="muted small">Vorbelegung: Normal 20 % Resist gegen die eigene Schule, 30 % Boost von der Gegenschule (Feuer↔Eis, Sturm↔Mythos, Leben↔Tod). Boss 80 % / 30 % — eine Annahme aus Community-Daten, bitte an echten Kämpfen prüfen.</p>
+        <p class="kind-hint">„f“ = aus der Formel, passt sich an. Ein geänderter Wert bleibt als Korrektur stehen; ↺ nimmt sie zurück.</p>
+        <div class="row-actions">
+          <button v-if="overrides" class="link-btn clear-overrides" @click="clearAllOverrides">Alle Korrekturen entfernen</button>
+          <button class="link-btn danger" @click="resetEnemyTable">Alles auf Standard</button>
+        </div>
       </div>
       <div class="block">
         <div class="block-title">Gegner-HP-Drehrad</div>
