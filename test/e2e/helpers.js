@@ -54,11 +54,9 @@ export async function addModCard(page, kind, query) {
   await page.locator('.pick').first().click();
 }
 
-/** Resist bzw. Boost setzen (Kachel in der Kampfwerte-Zeile). */
+/** Resist bzw. Boost setzen (Doppelkachel: beide sichtbar, eine Eingabe nimmt die andere raus). */
 export async function setResist(page, pct, mode = 'resist') {
-  const now = (await page.locator('.res-mode').textContent()).trim().startsWith('Boost') ? 'boost' : 'resist';
-  if (now !== mode) await page.locator('.res-mode').click();
-  await page.locator('.resist-input').fill(String(pct));
+  await page.locator(mode === 'boost' ? '.boost-input' : '.resist-input').fill(String(pct));
 }
 
 export async function openSettings(page, tab) {

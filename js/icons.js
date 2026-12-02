@@ -37,6 +37,7 @@ const ICONS = {
   heart: S('M12 20s-7.5-4.5-7.5-10A4.3 4.3 0 0 1 12 7.5 4.3 4.3 0 0 1 19.5 10C19.5 15.5 12 20 12 20z'),
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/>' + S('M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3'),
   pip: '<circle cx="12" cy="12" r="5"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/>' + S('M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 13.5h.01M18 13.5h.01M9 14.5h6'),
   image: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9.5" cy="9.5" r="1.6"/>' + S('M20 15l-4.5-4.5L6 20'),
   edit: S('M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4'),
   list: S('M8 6h12M8 12h12M8 18h12M4 6h.5M4 12h.5M4 18h.5'),

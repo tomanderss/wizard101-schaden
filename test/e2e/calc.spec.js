@@ -26,13 +26,15 @@ test('Schild und Schwäche ziehen ab', async ({ page }) => {
   await expect(page.locator('.res-normal')).toHaveText('375');
 });
 
-test('Boss-Boost und Resist: Kachel schaltet um', async ({ page }) => {
+test('Resist und Boost immer beide sichtbar, eins schließt das andere aus', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000');
+  await expect(page.locator('.resist-input')).toBeVisible();
+  await expect(page.locator('.boost-input')).toBeVisible();
   await setResist(page, 20, 'boost');
   await expect(page.locator('.res-normal')).toHaveText('1.200');
-  await page.locator('.res-mode').click();
-  await expect(page.locator('.res-mode')).toContainText('Resist');
+  await setResist(page, 20, 'resist');
+  await expect(page.locator('.boost-input')).toHaveValue('');
   await expect(page.locator('.res-normal')).toHaveText('800');
 });
 
@@ -268,15 +270,16 @@ test('Gegner: Schule + Boss setzen den Resist automatisch, Überschreiben und zu
   await page.locator('.base-input').fill('1000'); // Profil-Schule Feuer
   await page.locator('.enemy-chip.s-fire').click();
   await expect(page.locator('.resist-input')).toHaveValue('20');
-  await expect(page.locator('.t-res .res-tag')).toHaveText('auto');
+  await expect(page.locator('.t-res .res-reset')).toHaveCount(0);
   await expect(page.locator('.res-normal')).toHaveText('800');
   await page.locator('.boss-chip').click();
   await expect(page.locator('.resist-input')).toHaveValue('80');
   await expect(page.locator('.res-normal')).toHaveText('200');
   await page.locator('.enemy-chip.s-ice').click(); // Gegenschule: Boost
-  await expect(page.locator('.res-mode')).toContainText('Boost');
+  await expect(page.locator('.boost-input')).toHaveValue('30');
+  await expect(page.locator('.resist-input')).toHaveValue('');
   await expect(page.locator('.res-normal')).toHaveText('1.300');
-  await page.locator('.resist-input').fill('10');
+  await page.locator('.boost-input').fill('10');
   await expect(page.locator('.res-normal')).toHaveText('1.100');
   await page.locator('.res-reset').click();
   await expect(page.locator('.res-normal')).toHaveText('1.300');
@@ -311,6 +314,25 @@ test('Gegner-HP-Drehrad: wischen in 5er-Schritten ab dem Startwert aus den Einst
   expect(hp % 5).toBe(0);
   for (let i = 1; i <= 4; i++) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 12, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(120); }
   expect(Number(await page.locator('.hp-input').inputValue())).toBeLessThan(hp);
-  await page.locator('.t-hp').click();
+  await page.locator('.hp-kbd').click();
   await expect(page.locator('.hp-input')).toBeFocused();
+});
+
+test('Antippen der Gegner-HP öffnet die Ziffernwalzen (5er-Schritte), Ergebnis bleibt sichtbar', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await page.locator('.t-hp').click();
+  await expect(page.locator('.hp-wheel')).toBeVisible();
+  await expect(page.locator('.hp-input')).not.toBeFocused();
+  await expect(page.locator('.hp-input')).toHaveValue('5000'); // Startwert
+  await expect(page.locator('.result')).toBeVisible();
+  // Tausender-Walze auf 1 drehen, 5er-Walze auf 5 → 1.005
+  await page.locator('.wcol').nth(1).evaluate((c) => { c.scrollTop = 0; });
+  await page.locator('.wcol').nth(2).evaluate((c) => { c.scrollTop = 36; });
+  await page.locator('.wcol').nth(5).evaluate((c) => { c.scrollTop = 36; });
+  await expect(page.locator('.hp-input')).toHaveValue('1005');
+  await expect(page.locator('.res-verdict')).toBeVisible();
+  await page.locator('.hw-done').click();
+  await expect(page.locator('.hp-wheel')).toHaveCount(0);
+  await expect(page.locator('.quick-main')).toBeVisible();
 });
