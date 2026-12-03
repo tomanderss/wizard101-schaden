@@ -444,3 +444,18 @@ test('Absoluter Resist: aus dem Rechner in die Einstellungen, alter Wert wird ü
   await page.locator('.back-btn').click();
   await expect(page.locator('.res-normal')).toHaveText('1.000');
 });
+
+test('Schnellwerte wirken in der Reihenfolge, in der sie getippt werden', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'blade', 35);
+  await quick(page, 'weakness', 25);
+  await quick(page, 'blade', 40);
+  await expect(page.locator('.res-normal')).toHaveText('1.416'); // 1350 → 1012 → 1416
+  await page.locator('.reset-link').click();
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'blade', 40);
+  await quick(page, 'weakness', 25);
+  await quick(page, 'blade', 35);
+  await expect(page.locator('.res-normal')).toHaveText('1.417'); // 1400 → 1050 → 1417
+});
