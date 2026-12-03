@@ -107,6 +107,10 @@ export function computeHit(base, ctx) {
 
   for (const m of byKind('aura')) push('aura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   for (const m of lastFirst(byKind('blade', 'weakness'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  // Schnellwerte (ohne Art, Nutzerwunsch): genau in der Reihenfolge, in der sie
+  // eingetippt wurden — so wie man im Kampf spielt (Klingen/Schwächen, dann Fallen).
+  // Nachgeprüft: 335, Ausrüstung 25 %, +35, −25, +40 → 592 wie im Spiel.
+  for (const m of byKind('quick')) push('quick', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   for (const m of byKind('global')) push('global', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   // Gegner-Seite: Fallen, Schilde und Prismen in umgekehrter Spielreihenfolge.
   // Ein Prisma wandelt die Schule um; danach greifen nur noch Fallen/Schilde

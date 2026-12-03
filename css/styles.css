@@ -526,3 +526,5 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .res-dottotal b { color: var(--text); }
 .res-dottotal .dot-sum-crit { color: var(--crit); }
 .strip-opts { grid-template-columns: auto auto minmax(0, 1fr); }
+.mod.k-quick .mod-pct { color: var(--ok); }
+.mod.k-quick .mod-pct.neg { color: var(--no); }

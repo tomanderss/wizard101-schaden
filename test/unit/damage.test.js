@@ -170,3 +170,12 @@ describe('DoT-Urteil (Initial + Schaden über Zeit)', () => {
     assert.equal(dotVerdict(pure, 400).state, 'sure');
   });
 });
+
+describe('Schnellwerte in Tipp-Reihenfolge (echter Treffer des Nutzers)', () => {
+  test('335, Ausrüstung 25 %, +35, −25, +40 → 592 (Spiel)', () => {
+    const q = (pct) => ({ kind: 'quick', pct, school: 'any' });
+    const h = computeHit(335, { school: 'death', caster: { damage: 25 }, mods: [q(35), q(-25), q(40)] });
+    assert.equal(h.normal, 592);
+    assert.deepEqual(h.steps.map((s) => s.value), [335, 418, 564, 423, 592]);
+  });
+});

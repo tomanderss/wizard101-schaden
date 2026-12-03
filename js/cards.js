@@ -4,10 +4,10 @@
 
 export const KINDS = {
   damage: 'Schaden', blade: 'Klinge', weakness: 'Schwäche', trap: 'Falle', shield: 'Schild',
-  global: 'Global', aura: 'Aura', targetAura: 'Aura (Gegner)', enchant: 'Verzauberung', prism: 'Prisma', pierce: 'Pierce',
+  global: 'Global', aura: 'Aura', targetAura: 'Aura (Gegner)', enchant: 'Verzauberung', prism: 'Prisma', pierce: 'Pierce', quick: 'Schnellwert',
 };
 /** Wo ein Modifikator liegt: beim Zaubernden oder auf dem Gegner. */
-export const MOD_SIDE = { blade: 'self', weakness: 'self', aura: 'self', global: 'field', trap: 'target', shield: 'target', targetAura: 'target', prism: 'target', pierce: 'self' };
+export const MOD_SIDE = { blade: 'self', weakness: 'self', aura: 'self', global: 'field', trap: 'target', shield: 'target', targetAura: 'target', prism: 'target', pierce: 'self', quick: 'self' };
 
 /** Suchform: klein, ohne Akzente, ß→ss, nur Buchstaben/Ziffern. */
 export function norm(s) {

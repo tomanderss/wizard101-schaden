@@ -1,0 +1,1 @@
+- Schnellwerte (+/−) werden jetzt in der Reihenfolge verrechnet, in der du sie tippst — so wie im Kampf gespielt (dein Beispiel ergibt jetzt 592 wie im Spiel)
