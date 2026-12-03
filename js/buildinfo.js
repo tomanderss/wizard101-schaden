@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.30';
-export const BUILD_HASH = 'c91433f';
+export const BUILD      = '0.31';
+export const BUILD_HASH = '4a84f54';
 
 export const CHANGELOG = [
+  {
+    "version": "0.31",
+    "date": "03.12.2026",
+    "changes": [
+      "- Schnellwerte (+/−) werden jetzt in der Reihenfolge verrechnet, in der du sie tippst — so wie im Kampf gespielt (dein Beispiel ergibt jetzt 592 wie im Spiel)"
+    ]
+  },
   {
     "version": "0.30",
     "date": "02.12.2026",
