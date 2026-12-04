@@ -23,6 +23,7 @@ const ICONS = {
   plus: S('M12 5v14M5 12h14'),
   x: S('M6 6l12 12M18 6 6 18'),
   grip: S('M5 8h14M5 12h14M5 16h14'),
+  pierce: S('M3 21 15 9M11 5l8 0 0 8M15 9l4-4') + S('M9.5 7.5l2 2M7.5 9.5l2 2'),
   search: '<circle cx="11" cy="11" r="6.5"/>' + S('M16 16l4.5 4.5'),
   chevron: S('M9 6l6 6-6 6'),
   back: S('M15 6l-6 6 6 6'),
