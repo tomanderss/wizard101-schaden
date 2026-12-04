@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.34';
-export const BUILD_HASH = '37ed5d4';
+export const BUILD      = '0.35';
+export const BUILD_HASH = '72c7431';
 
 export const CHANGELOG = [
+  {
+    "version": "0.35",
+    "date": "04.12.2026",
+    "changes": [
+      "- Angewendete Verstärkungen/Schwächungen stehen jetzt als größere Liste in Rechenreihenfolge (oben wirkt zuerst), lassen sich am ≡ per Ziehen umsortieren und mit einem großen × entfernen"
+    ]
+  },
   {
     "version": "0.34",
     "date": "04.12.2026",

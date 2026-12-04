@@ -1,1 +1,0 @@
-- Angewendete Verstärkungen/Schwächungen stehen jetzt als größere Liste in Rechenreihenfolge (oben wirkt zuerst), lassen sich am ≡ per Ziehen umsortieren und mit einem großen × entfernen
