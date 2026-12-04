@@ -883,7 +883,7 @@ const App = {
         </div>
         <transition-group v-if="state.combat.mods.length" tag="ol" name="mlist" class="mod-list" :class="{ teach: canReorder && !state.settings.dragHintSeen }" aria-label="Angewendete Werte in Rechenreihenfolge (oben wirkt zuerst, am Griff ziehen zum Umsortieren)">
           <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m), neg: m.pct < 0, pierced: !!piercedBy[m.uid] }]">
-            <span class="mod-grip" :class="{ none: !canReorder }" @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 16)"></span>
+            <span class="mod-grip" :class="{ none: !canReorder }" @touchstart.prevent @contextmenu.prevent @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 16)"></span>
             <span class="mod-n">{{ i + 1 }}</span>
             <span v-if="m.kind==='prism'" class="mod-pct prism-pct">→ {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
             <span v-else-if="piercedBy[m.uid]" class="mod-pct neg pierced-pct" :key="'p' + piercedBy[m.uid]">−{{ fmtPct(-m.pct - piercedBy[m.uid]) }} %<s>{{ m.pct }}</s></span>
@@ -1295,6 +1295,10 @@ function initDiagnostics() {
   window.addEventListener('error', (e) => log('error', 'Unbehandelter Fehler', { message: e.message, name: 'Error' }));
   window.addEventListener('unhandledrejection', (e) => log('error', 'Unbehandelte Ablehnung', e.reason));
   window.addEventListener('pagehide', flushCombat);
+  // Kein Kontextmenü/keine Markierung beim langen Drücken außerhalb von Eingabefeldern.
+  const editable = (t) => t?.closest?.('input, textarea, [contenteditable="true"]');
+  document.addEventListener('contextmenu', (e) => { if (!editable(e.target)) e.preventDefault(); });
+  document.addEventListener('selectstart', (e) => { if (!editable(e.target)) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCombat(); });
 }
 
