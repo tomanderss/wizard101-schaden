@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.33';
-export const BUILD_HASH = '9e1a30e';
+export const BUILD      = '0.34';
+export const BUILD_HASH = '37ed5d4';
 
 export const CHANGELOG = [
+  {
+    "version": "0.34",
+    "date": "04.12.2026",
+    "changes": [
+      "- Ein Tipp neben ein Fenster (Kartenauswahl, eigene Karte) schließt nur noch die Tastatur, das Fenster bleibt offen — geschlossen wird über das X"
+    ]
+  },
   {
     "version": "0.33",
     "date": "04.12.2026",
