@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.36';
-export const BUILD_HASH = '9cfd7f7';
+export const BUILD      = '0.37';
+export const BUILD_HASH = '5e33a39';
 
 export const CHANGELOG = [
+  {
+    "version": "0.37",
+    "date": "04.12.2026",
+    "changes": [
+      "Pierce durchsticht jetzt Schilde (z. B. Turmschild −50 % mit 1 % Pierce → −49 %), sichtbar in der Liste; Minus-Schnellwerte sind Schild, per Tipp als Schwäche umschaltbar"
+    ]
+  },
   {
     "version": "0.36",
     "date": "04.12.2026",
