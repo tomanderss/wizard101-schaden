@@ -7,7 +7,7 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, summarize, dotVerdict, dotTotals, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO, orderMods, insertMods, moveMod, migrateModOrder, modPhase } from './damage.js';
+import { evaluate, summarize, dotVerdict, dotTotals, absorb, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO, orderMods, insertMods, moveMod, migrateModOrder, modPhase } from './damage.js';
 import { withGerman, mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
@@ -65,7 +65,7 @@ function defaultCombat() {
     mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
     mods: [], modOrder: 2, quickSign: 1,
-    hp: '', resistMode: 'resist', resistVal: '', 
+    hp: '', armor: '', armorOn: false, resistMode: 'resist', resistVal: '', 
     enemySchool: null, boss: false, rank: DEFAULT_RANK, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
   };
 }
@@ -248,12 +248,31 @@ const result = computed(() => {
     curve: state.settings.curve,
     critMult: profile.value.critMult,
   };
-  try { return evaluate(attack.value, ctx, { hp: Number(state.combat.hp) || 0, pips: state.combat.pips }); }
+  try { return evaluate(attack.value, ctx, { hp: hpTotal.value, pips: state.combat.pips }); }
   catch (e) { log('error', 'Rechnung fehlgeschlagen', e); return null; }
 });
 
-const summary = computed(() => summarize(result.value, state.combat.hp));
-const dotSummary = computed(() => dotVerdict(result.value, state.combat.hp));
+const summary = computed(() => summarize(result.value, hpTotal.value));
+const dotSummary = computed(() => dotVerdict(result.value, hpTotal.value));
+/** Rüstung (Absorb): Schaden geht erst hinein, der Rest aufs Leben. */
+const armorVal = computed(() => (state.combat.armorOn ? Math.max(Number(state.combat.armor) || 0, 0) : 0));
+/** Was getroffen werden muss: Leben + Rüstung (ohne Leben kein Urteil). */
+const hpTotal = computed(() => { const hp = Number(state.combat.hp) || 0; return hp > 0 ? hp + armorVal.value : 0; });
+const armorInfo = computed(() => {
+  const a = armorVal.value, r = result.value;
+  if (!a || !r) return null;
+  const n = r.normal ? r.normal.avg : r.dot ? r.dot.total : 0;
+  const k = r.normal ? r.crit.avg : r.dot ? r.dot.critTotal : 0;
+  return { armor: a, normal: absorb(n, a), crit: absorb(k, a) };
+});
+/** Kurz: „Rüstung weg · aufs Leben 17 · Krit 434“ bzw. „Rüstung Rest 100 · Krit …“. */
+function armorLine(a) {
+  if (!a) return '';
+  const n = a.normal, k = a.crit;
+  if (n.broken && k.broken) return `Rüstung weg · aufs Leben ${fmt(n.hp)} · Krit ${fmt(k.hp)}`;
+  if (k.broken) return `Rüstung Rest ${fmt(n.left)} · Krit: weg, ${fmt(k.hp)} aufs Leben`;
+  return `Rüstung Rest ${fmt(n.left)} · Krit Rest ${fmt(k.left)}`;
+}
 const dotSum = computed(() => dotTotals(result.value));
 const fmtFactor = (f) => (f == null ? '' : '×' + f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -294,6 +313,13 @@ function toast(msg) { state.toast = msg; state.toastKey++; const k = state.toast
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 function setMode(m) { state.combat.mode = m; }
+/** Rüstung (selten): kleiner Knopf im Leben-Feld blendet ein eigenes Feld ein. */
+function toggleArmor() {
+  state.combat.armorOn = !state.combat.armorOn;
+  if (!state.combat.armorOn) state.combat.armor = '';
+  else nextTick(() => document.querySelector('.armor-input')?.focus());
+  log('calc', state.combat.armorOn ? 'Rüstung-Feld an' : 'Rüstung-Feld aus');
+}
 function toggleRange() { state.combat.useRange = !state.combat.useRange; if (!state.combat.useRange) state.combat.baseMax = ''; }
 function selectProfile(id) { state.activeId = id; state.combat.school = null; }
 /** Kleiner Effekt: der getippte Wert steigt als Geist aus dem Knopf auf. */
@@ -755,7 +781,7 @@ const App = {
   components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, canReorder, modTag, toggleQuickKind, piercedBy, fmtPct, modPhase, modGripDown, modGripMove, modGripUp, resistValue,
+      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, canReorder, modTag, toggleArmor, armorInfo, armorLine, toggleQuickKind, piercedBy, fmtPct, modPhase, modGripDown, modGripMove, modGripUp, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
@@ -818,7 +844,7 @@ const App = {
           <span class="enemy-sep" aria-hidden="true"></span>
           <button class="chip boss-chip" :class="{ on: state.combat.boss }" @click="state.combat.boss = !state.combat.boss" :aria-pressed="state.combat.boss">Boss</button>
         </div>
-        <div class="strip" :class="'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2)">
+        <div class="strip" :class="[{ armor: state.combat.armorOn }, 'n' + ((state.combat.mode==='quick' ? (state.combat.useRange ? 2 : 1) : 0) + 2 + (state.combat.armorOn ? 1 : 0))]">
           <template v-if="state.combat.mode==='quick'">
             <div class="tile t-dmg">
               <div class="tile-top"><span class="tile-label">{{ state.combat.useRange ? 'Von' : 'Schaden' }}</span><button class="range-toggle" :class="{ on: state.combat.useRange }" @click="toggleRange" :aria-label="state.combat.useRange ? 'Fester Wert' : 'Spanne (von–bis)'">{{ state.combat.useRange ? '1' : '↔' }}</button></div>
@@ -826,7 +852,16 @@ const App = {
             </div>
             <label v-if="state.combat.useRange" class="tile t-dmg"><span>Bis</span><input inputmode="numeric" v-model="state.combat.baseMax" placeholder="700" class="base-max" aria-label="Grundschaden bis"></label>
           </template>
-          <label class="tile t-hp"><span>Leben</span><input inputmode="numeric" v-model="state.combat.hp" placeholder="—" class="hp-input" aria-label="Leben des Gegners"></label>
+          <div class="tile t-hp">
+            <div class="tile-top"><span class="tile-label">Leben</span><button class="armor-toggle" :class="{ on: state.combat.armorOn }" @click="toggleArmor" :aria-label="state.combat.armorOn ? 'Rüstung entfernen' : 'Rüstung hinzufügen'" :aria-pressed="state.combat.armorOn"><span v-html="ic('shield', 12)"></span><i v-if="!state.combat.armorOn">+</i></button></div>
+            <input inputmode="numeric" v-model="state.combat.hp" placeholder="—" class="hp-input" aria-label="Leben des Gegners">
+          </div>
+          <transition name="tilein">
+            <div v-if="state.combat.armorOn" class="tile t-armor">
+              <div class="tile-top"><span class="tile-label">Rüstung</span><button class="armor-x" @click="toggleArmor" aria-label="Rüstung entfernen" v-html="ic('x', 11)"></button></div>
+              <input inputmode="numeric" v-model="state.combat.armor" placeholder="—" class="armor-input" aria-label="Rüstung des Gegners">
+            </div>
+          </transition>
           <div class="tile t-res" :class="{ manual: state.combat.resistManual }">
             <div class="tile-top rb-top">
               <span class="tile-label rb-l-res">Resist</span><span class="tile-label rb-l-boost">Boost</span>
@@ -918,11 +953,13 @@ const App = {
         <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
           </div>
         </div>
+        <div v-if="armorInfo" class="res-armor"><i v-html="ic('shield', 11)"></i>{{ armorLine(armorInfo) }}</div>
       </template>
       <div v-else-if="result && result.dot" class="res-main">
         <div class="res-top"><span class="res-label">Schaden über Zeit</span></div>
         <div class="res-val"><anim-num :v="result.dot.perRound" /><span class="dash"> je Runde</span></div>
         <div class="res-chips"><span class="rchip">gesamt <b>{{ fmt(result.dot.total) }}</b></span><span class="rchip crit">Krit gesamt <b>{{ fmt(result.dot.critTotal) }}</b></span></div>
+        <span v-if="armorInfo" class="res-armor"><i v-html="ic('shield', 11)"></i>{{ armorLine(armorInfo) }}</span>
         <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
@@ -931,6 +968,13 @@ const App = {
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
           <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>
         </li>
+        <li v-if="armorInfo && result.normal" class="st-armor"><span class="st-label">Rüstung</span><span class="st-how">−{{ fmt(armorInfo.normal.used) }} von {{ fmt(armorInfo.armor) }}</span><b class="st-val">{{ fmt(armorInfo.normal.hp) }} aufs Leben</b></li>
+        <template v-if="result.normal && result.dot">
+          <li class="st-sec">Schaden über Zeit (ohne Schilde)</li>
+          <li v-for="(s,i) in result.dot.steps" :key="'d' + i">
+            <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>
+          </li>
+        </template>
         <li class="st-note">Durchschnittswurf, nach jedem Schritt abgerundet.</li>
       </ol>
     </footer>

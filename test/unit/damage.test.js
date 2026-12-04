@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { curve, outgoingFactor, incomingFactor, computeHit, evaluate, baseValues, verdict, modApplies, DEFAULT_CURVE } from '../../js/damage.js';
+import { absorb, curve, outgoingFactor, incomingFactor, computeHit, evaluate, baseValues, verdict, modApplies, DEFAULT_CURVE } from '../../js/damage.js';
 
 describe('Grenzkurve (Final Bastion, PvE)', () => {
   test('linear bis zum Knick: 1 Punkt = 1 %', () => {
@@ -221,5 +221,39 @@ describe('Pierce durchsticht Schilde (im Spiel bestätigt: Turmschild −50 % mi
     const h = computeHit(1000, { school: 'fire', caster: { pierce: 30 }, mods: [{ kind: 'weakness', pct: -25 }, { kind: 'trap', pct: 40 }] });
     assert.ok(h.steps.every((s) => !s.pierced));
     assert.equal(h.pierceLeft, 30);
+  });
+});
+
+describe('Schaden über Zeit: Schilde nur auf den Direktschaden', () => {
+  const card = { school: 'fire', min: 35, max: 35, dot: { total: 435, rounds: 3 } };
+  test('Schild −80 % trifft nur die 35, nicht die 435', () => {
+    const r = evaluate(card, { school: 'fire', mods: [{ kind: 'shield', pct: -80, school: 'any' }] });
+    assert.equal(r.normal.avg, 7);
+    assert.equal(r.dot.total, 435);
+  });
+  test('Minus-Schnellwert als Schild ebenso, als Schwäche auf beides', () => {
+    const q = { kind: 'quick', pct: -50, school: 'any' };
+    let r = evaluate(card, { school: 'fire', mods: [q] });
+    assert.equal(r.dot.total, 435);
+    r = evaluate(card, { school: 'fire', mods: [{ ...q, qkind: 'weakness' }] });
+    assert.equal(r.normal.avg, 17);
+    assert.equal(r.dot.total, 217);
+  });
+  test('Klingen und Fallen wirken auf beides', () => {
+    const r = evaluate(card, { school: 'fire', mods: [{ kind: 'blade', pct: 100, school: 'any' }, { kind: 'trap', pct: 100, school: 'any' }] });
+    assert.equal(r.normal.avg, 140);
+    assert.equal(r.dot.total, 1740);
+  });
+  test('reiner DoT: Schild wirkt auf den DoT', () => {
+    const r = evaluate({ school: 'fire', dot: { total: 400, rounds: 4 } }, { school: 'fire', mods: [{ kind: 'shield', pct: -50, school: 'any' }] });
+    assert.equal(r.dot.total, 200);
+  });
+});
+
+describe('Rüstung (Absorb)', () => {
+  test('erst Rüstung, Rest aufs Leben', () => {
+    assert.deepEqual(absorb(417, 400), { used: 400, left: 0, hp: 17, broken: true });
+    assert.deepEqual(absorb(300, 400), { used: 300, left: 100, hp: 0, broken: false });
+    assert.deepEqual(absorb(300, 0), { used: 0, left: 0, hp: 300, broken: false });
   });
 });
