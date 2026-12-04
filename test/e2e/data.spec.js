@@ -288,3 +288,21 @@ test('Ziffernblock auch in Fenstern: eigene Karte mit Schaden anlegen (iPad-Fall
   await page.locator('.save-form').click();
   await expect(page.locator('.browse-row', { hasText: 'Pad-Hai' })).toContainText('405');
 });
+
+test('Tipp neben ein Fenster schließt nur die Tastatur, die Eingabe bleibt', async ({ page }) => {
+  await open(page, { cards: { cards: [] } });
+  await openSettings(page, 'cards');
+  await page.locator('.btn', { hasText: 'Eigene Karte anlegen' }).click();
+  await page.locator('.form-name').fill('Halb fertig');
+  await expect(page.locator('.form-name')).toBeFocused();
+  // Tipp auf den Hintergrund ganz oben links (neben das Fenster)
+  await page.locator('.sheet-bg').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.form-name')).not.toBeFocused();
+  await expect(page.locator('.sheet.form')).toBeVisible();
+  await expect(page.locator('.form-name')).toHaveValue('Halb fertig');
+  // nochmal daneben: bleibt offen; nur das X schließt
+  await page.locator('.sheet-bg').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.sheet.form')).toBeVisible();
+  await page.locator('.sheet.form .sheet-head .icon-btn').click();
+  await expect(page.locator('.sheet.form')).toHaveCount(0);
+});

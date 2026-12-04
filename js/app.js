@@ -361,6 +361,16 @@ function openPicker(mode, kind = null) {
   // Kein Autofokus (Nutzerwunsch): erst die Liste zeigen, die Tastatur kommt nur beim Antippen der Suche.
 }
 function closePicker() { state.picker = null; }
+// Tipp neben/zwischen die Felder eines Fensters (Kartenauswahl, eigene Karte):
+// nur die Tastatur bzw. den Ziffernblock schließen — das Fenster bleibt offen
+// (Nutzerwunsch: ein versehentlicher Tipp daneben warf die ganze Eingabe weg).
+// Geschlossen wird ausschließlich über das X.
+const SHEET_INTERACTIVE = 'input, textarea, select, button, label, a, [role=button], .numpad';
+function sheetTap(e) {
+  if (e.target.closest?.(SHEET_INTERACTIVE)) return;
+  const el = document.activeElement;
+  if (el && el.matches?.('input, textarea, select')) el.blur();
+}
 function pickCard(c) { state.combat.mode = 'card'; state.combat.cardId = c.id; closePicker(); }
 function pickEnchant(c) { state.combat.enchant = c ? c.id : null; closePicker(); }
 /** Modifikator aus einer Karte — „applies two/three …“ legt ihn entsprechend oft an. */
@@ -672,7 +682,7 @@ const App = {
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
       setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
-      openPicker, closePicker, pickCard, pickEnchant, addModCard, useCard,
+      openPicker, closePicker, sheetTap, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, renameCard, copyBookmarklet, exportLogToFile,
       checkForUpdate, restartForUpdate,
@@ -1067,7 +1077,7 @@ const App = {
   </section>
 
   <!-- ═══════════ AUSWAHL (Bottom-Sheet) ═══════════ -->
-  <div v-if="state.picker" class="sheet-bg" @click.self="closePicker">
+  <div v-if="state.picker" class="sheet-bg" @click="sheetTap">
     <div class="sheet picker">
       <div class="sheet-head">
         <b>{{ state.picker.mode==='card' ? 'Karte wählen' : state.picker.mode==='enchant' ? 'Verzauberung' : KINDS[state.picker.kind] + ' wählen' }}</b>
@@ -1099,7 +1109,7 @@ const App = {
   </div>
 
   <!-- Eigene Karte (anlegen / bearbeiten) -->
-  <div v-if="state.form" class="sheet-bg" @click.self="state.form=null">
+  <div v-if="state.form" class="sheet-bg" @click="sheetTap">
     <div class="sheet form">
       <div class="sheet-head"><b>{{ state.form.id ? 'Karte bearbeiten' : 'Eigene Karte' }}</b><button class="icon-btn small" @click="state.form=null" v-html="ic('x')" aria-label="Schließen"></button></div>
       <div class="form-body">
