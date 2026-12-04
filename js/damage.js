@@ -73,7 +73,7 @@ export function prismConverts(m, school) {
 /** Schule nach allen Prismen (für den Resist des Gegners). */
 export function finalSchool(mods, school) {
   let s = school;
-  for (const m of (mods || []).slice().reverse()) if (m.kind === 'prism' && prismConverts(m, s)) s = m.to || PRISM_TO[s];
+  for (const m of (mods || [])) if (m.kind === 'prism' && prismConverts(m, s)) s = m.to || PRISM_TO[s];
   return s;
 }
 
@@ -103,20 +103,19 @@ export function computeHit(base, ctx) {
   const all = ctx.mods || [];
   const mods = all.filter((m) => modApplies(m, school));
   const byKind = (...kinds) => mods.filter((m) => kinds.includes(m.kind));
-  const lastFirst = (list) => list.slice().reverse();
 
   for (const m of byKind('aura')) push('aura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  for (const m of lastFirst(byKind('blade', 'weakness'))) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  // Schnellwerte (ohne Art, Nutzerwunsch): genau in der Reihenfolge, in der sie
-  // eingetippt wurden — so wie man im Kampf spielt (Klingen/Schwächen, dann Fallen).
+  // Die Liste IST die Rechenreihenfolge (Nutzerwunsch: in der App per Ziehen
+  // umsortierbar). Wer spielt, legt Karten-Klingen vorn an (zuletzt gespielt
+  // wirkt zuerst, `insertMods`), Schnellwerte hinten (Tipp-Reihenfolge).
   // Nachgeprüft: 335, Ausrüstung 25 %, +35, −25, +40 → 592 wie im Spiel.
-  for (const m of byKind('quick')) push('quick', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of byKind('blade', 'weakness', 'quick')) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
   for (const m of byKind('global')) push('global', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  // Gegner-Seite: Fallen, Schilde und Prismen in umgekehrter Spielreihenfolge.
-  // Ein Prisma wandelt die Schule um; danach greifen nur noch Fallen/Schilde
-  // der neuen Schule (Fallen der alten Schule also NACH dem Prisma legen).
+  // Gegner-Seite: Fallen, Schilde und Prismen in Listenreihenfolge (beim
+  // Spielen kommt die zuletzt gelegte nach vorn). Ein Prisma wandelt die Schule
+  // um; danach greifen nur noch Fallen/Schilde der neuen Schule.
   let cur = school;
-  for (const m of lastFirst(all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind)))) {
+  for (const m of all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind))) {
     if (m.kind === 'prism') {
       if (prismConverts(m, cur)) { const to = m.to || PRISM_TO[cur]; push('prism', v, { from: cur, to, name: m.name }); cur = to; }
       continue;
@@ -246,4 +245,47 @@ export function summarize(result, hp) {
   if (c.state === 'sure') return { state: 'crit', text: 'Nur mit Krit — dann sicher', factor, missing };
   if (c.state === 'maybe') return { state: 'crit', text: 'Nur mit Krit — zu ' + pct(c.chance), factor, missing };
   return { state: 'no', text: 'Reicht nicht', factor, missing };
+}
+
+/** Rechenabschnitt eines Modifikators: innerhalb eines Abschnitts zählt die
+ *  Listenreihenfolge, die Abschnitte selbst liegen fest (Aura → Klingen/
+ *  Schwächen/Schnellwerte → Global → Fallen/Schilde/Prisma → Aura des Gegners). */
+export const MOD_PHASE = { aura: 0, blade: 1, weakness: 1, quick: 1, global: 2, pierce: 2, trap: 3, shield: 3, prism: 3, targetAura: 4 };
+export const modPhase = (m) => MOD_PHASE[m?.kind] ?? 2;
+/** Liste in Rechenreihenfolge (stabil: innerhalb eines Abschnitts unverändert). */
+export function orderMods(mods) {
+  return (mods || []).map((m, i) => [m, i]).sort((a, b) => modPhase(a[0]) - modPhase(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+/**
+ * Neue Modifikatoren einfügen: Karten (zuletzt gespielt wirkt zuerst) vorn in
+ * ihren Abschnitt, Schnellwerte (`atEnd`, Tipp-Reihenfolge) hinten.
+ */
+export function insertMods(mods, add, atEnd = false) {
+  const out = orderMods(mods);
+  for (const m of (atEnd ? add : add.slice().reverse())) {
+    const ph = modPhase(m);
+    let i = atEnd ? out.findIndex((x) => modPhase(x) > ph) : out.findIndex((x) => modPhase(x) >= ph);
+    if (i < 0) i = out.length;
+    out.splice(i, 0, m);
+  }
+  return out;
+}
+/** Eintrag `from` an die Stelle `to` (Indizes in der geordneten Liste) — nur
+ *  innerhalb desselben Abschnitts, sonst unverändert. */
+export function moveMod(mods, from, to) {
+  const out = orderMods(mods);
+  if (from === to || !out[from] || !out[to] || modPhase(out[from]) !== modPhase(out[to])) return out;
+  const [m] = out.splice(from, 1);
+  out.splice(to, 0, m);
+  return out;
+}
+/** Ältere Stände (Karten-Klingen/Fallen in Spielreihenfolge angehängt) in die
+ *  Rechenreihenfolge bringen: früher wirkte die zuletzt gespielte zuerst. */
+export function migrateModOrder(mods) {
+  const list = mods || [];
+  const cardSelf = list.filter((m) => m.kind === 'blade' || m.kind === 'weakness').reverse();
+  const quick = list.filter((m) => m.kind === 'quick');
+  const target = list.filter((m) => ['trap', 'shield', 'prism'].includes(m.kind)).reverse();
+  const rest = list.filter((m) => !['blade', 'weakness', 'quick', 'trap', 'shield', 'prism'].includes(m.kind));
+  return orderMods([...rest, ...cardSelf, ...quick, ...target]);
 }

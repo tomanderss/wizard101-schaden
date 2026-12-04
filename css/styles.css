@@ -146,15 +146,7 @@ input, select { font-size: 16px; }
 .link-btn.danger { color: var(--no); }
 
 /* Multiplikatoren */
-.mod-row { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; align-items: center; }
-.mod { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 5px 8px 5px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--stroke); max-width: 100%; animation: pop .28s var(--ease); }
 @keyframes pop { from { opacity: 0; transform: scale(.85); } }
-.mod-pct { font-weight: 800; font-variant-numeric: tabular-nums; font-size: .9rem; }
-.mod.k-shield .mod-pct, .mod.k-weakness .mod-pct { color: var(--no); }
-.mod.k-blade .mod-pct, .mod.k-trap .mod-pct, .mod.k-global .mod-pct, .mod.k-aura .mod-pct { color: var(--ok); }
-.mod-name { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.mod-x { color: var(--dim); }
-.mod.off { opacity: .35; text-decoration: line-through; }
 .quick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; }
 .qv { position: relative; min-height: 42px; border-radius: 12px; background: rgba(0,0,0,.3); border: 1px solid var(--stroke); font-weight: 700; font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--ok); overflow: hidden; }
 .quick-grid.neg-true .qv { color: var(--no); }
@@ -315,9 +307,6 @@ input, select { font-size: 16px; }
 .quick-main { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
 .qv.big { min-height: 50px; font-size: 1.05rem; font-weight: 800; border-radius: 14px; color: var(--ok); background: color-mix(in srgb, var(--ok) 7%, rgba(0,0,0,.3)); border-color: color-mix(in srgb, var(--ok) 22%, transparent); }
 .quick-main.neg .qv.big { color: var(--no); background: color-mix(in srgb, var(--no) 7%, rgba(0,0,0,.3)); border-color: color-mix(in srgb, var(--no) 22%, transparent); }
-.mod-row { margin-bottom: 8px; min-height: 0; }
-.mod { min-height: 32px; padding: 3px 6px 3px 10px; }
-.mod-pct { font-size: .84rem; }
 
 /* ── Aufklapper ── */
 details.more { margin-top: 8px; }
@@ -526,11 +515,27 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .res-dottotal b { color: var(--text); }
 .res-dottotal .dot-sum-crit { color: var(--crit); }
 .strip-opts { grid-template-columns: auto auto minmax(0, 1fr); }
-.mod.k-quick .mod-pct { color: var(--ok); }
-.mod.k-quick .mod-pct.neg { color: var(--no); }
 
 /* Ziffernblock über Fenstern: fest unten, über dem Fenster; das Fenster rückt nach oben */
 .numpad.np-overlay { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: calc(100% - 20px); max-width: 540px; z-index: 66; }
 /* Das Fenster selbst bewegt sich NICHT (sonst landet das Loslassen des Fingers auf dem
    Hintergrund und schließt das Fenster); nur sein Inhalt bekommt unten Platz zum Hochscrollen. */
 .pad-overlay .sheet-bg .form-body, .pad-overlay .sheet-bg .pick-list { padding-bottom: calc(var(--np-h, 320px) + 12px); }
+
+/* Angewendete Werte: Liste in Rechenreihenfolge, umsortierbar (Nutzerwunsch) */
+.mod-list { list-style: none; margin: 8px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mod-item { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 2px 0 2px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--stroke); animation: pop .28s var(--ease); transition: transform .18s var(--ease), box-shadow .2s, background-color .2s; position: relative; }
+.mod-item.dragging { transition: none; z-index: 3; background: var(--acc-soft); border-color: var(--acc-line); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.mod-grip { flex: none; width: 32px; height: 38px; display: grid; place-items: center; color: var(--dim); touch-action: none; cursor: grab; }
+.mod-grip.none { visibility: hidden; }
+.mod-item.dragging .mod-grip { cursor: grabbing; color: var(--acc); }
+.mod-n { flex: none; min-width: 1.2em; font-size: .72rem; color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
+.mod-pct { flex: none; min-width: 4.4ch; font-weight: 800; font-variant-numeric: tabular-nums; font-size: 1.08rem; color: var(--ok); }
+.mod-pct.neg, .mod-item.k-shield .mod-pct, .mod-item.k-weakness .mod-pct { color: var(--no); }
+.mod-pct.prism-pct { color: var(--acc); font-size: .95rem; }
+.mod-name { flex: 1; min-width: 0; font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mod-del { flex: none; width: 40px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); }
+.mod-del:active { background: rgba(255, 77, 109, .16); color: var(--no); }
+.mod-item.off { opacity: .4; }
+.mod-item.off .mod-pct { text-decoration: line-through; }
+.mod-hint { margin: 0 0 8px; font-size: .7rem; color: var(--dim); text-align: center; letter-spacing: .02em; }

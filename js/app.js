@@ -7,7 +7,7 @@
 //   Resist/Boost). Ergebnis normal + kritisch steht immer unten, live.
 //   Einstellungen (Zahnrad oben rechts) mit Tabs: Profil · Karten · Daten · Formel.
 import { createApp, reactive, computed, watch, nextTick } from './vue.esm-browser.prod.js';
-import { evaluate, summarize, dotVerdict, dotTotals, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO } from './damage.js';
+import { evaluate, summarize, dotVerdict, dotTotals, SCHOOLS, DEFAULT_CURVE, finalSchool, PRISM_TO, orderMods, insertMods, moveMod, migrateModOrder, modPhase } from './damage.js';
 import { withGerman, mergeImported, KINDS, MOD_SIDE, searchCards, mergeCards, makeCustom, displayName, fetchBundled } from './cards.js';
 import { SCHOOL_DE, buildCards } from './wikiparse.js';
 import { bookmarklet } from './wikiexport.js';
@@ -50,7 +50,6 @@ const QUICK_STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) * 5); // 5 … 
  *  Gängige Werte groß, der Rest eingeklappt. */
 const POS_KINDS = ['blade', 'trap', 'global', 'aura', 'pierce', 'prism'];
 const NEG_KINDS = ['shield', 'weakness'];
-const MOD_ORDER = ['aura', 'blade', 'weakness', 'quick', 'pierce', 'global', 'targetAura', 'trap', 'shield', 'prism'];
 const STEP_LABEL = {
   base: 'Grundschaden', enchant: 'Verzauberung', gear: 'Ausrüstung (Schaden %)', flat: 'Absoluter Schaden',
   aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', targetAura: 'Aura Gegner',
@@ -65,7 +64,7 @@ function defaultCombat() {
   return {
     mode: 'quick',          // 'quick' = Grundschaden eintippen, 'card' = Karte aus der Datenbank
     baseMin: '', baseMax: '', useRange: false, cardId: null, school: null, pips: 7, enchant: null,
-    mods: [], quickSign: 1,
+    mods: [], modOrder: 2, quickSign: 1,
     hp: '', resistMode: 'resist', resistVal: '', 
     enemySchool: null, boss: false, rank: DEFAULT_RANK, resistManual: false, // Resist kommt aus der Gegner-Tabelle, außer überschrieben
   };
@@ -82,6 +81,8 @@ function loadCombat() {
   c.rank = clampRank(c.rank);
   // Ältere Schnellwerte waren als Klinge/Schild gespeichert → jetzt „quick“ (Tipp-Reihenfolge).
   c.mods = (c.mods || []).map((m) => (!m.cardId && (m.name === 'Verstärkung' || m.name === 'Schwächung') ? { ...m, kind: 'quick', side: 'self' } : m));
+  // Seit v0.35 ist die Liste die Rechenreihenfolge (vorher: Karten in Spielreihenfolge).
+  if (c.modOrder !== 2) { c.mods = migrateModOrder(c.mods); c.modOrder = 2; }
   if (Number(c.flatResist)) legacyAbsResist = Number(c.flatResist); // früher im Rechner, jetzt Einstellung
   delete c.flatResist;
   if (c.resistManual === false && c.resistVal !== '' && !c.enemySchool && Store.load(KEYS.COMBAT, {})?.resistManual === undefined) c.resistManual = true;
@@ -150,7 +151,8 @@ const prismPossible = computed(() => !!PRISM_TO[school.value]);
 function togglePrism() {
   if (quickPrism.value) { removeMod(quickPrism.value.uid); return; }
   if (!prismPossible.value) { toast('Für ' + schoolName(school.value) + ' gibt es kein Prisma'); return; }
-  state.combat.mods.push({ uid: uid(), cardId: null, name: 'Prisma', kind: 'prism', from: null, school: 'any', side: 'target' });
+  // Zuletzt gespielt wirkt zuerst: das Prisma kommt vor die schon liegenden Fallen.
+  state.combat.mods = insertMods(state.combat.mods, [{ uid: uid(), cardId: null, name: 'Prisma', kind: 'prism', from: null, school: 'any', side: 'target' }]);
   log('app', 'Prisma gesetzt', { from: school.value, to: PRISM_TO[school.value] });
 }
 function stepRank(d) { state.combat.rank = clampRank(state.combat.rank + d); }
@@ -172,7 +174,52 @@ const attack = computed(() => {
   if (!min) return null;
   return { id: 'quick', kind: 'damage', school: school.value, min, max: Math.max(min, maxIn || min) };
 });
-const sortedMods = computed(() => state.combat.mods.slice().sort((a, b) => MOD_ORDER.indexOf(a.kind) - MOD_ORDER.indexOf(b.kind)));
+// Die angewendeten Werte als Liste IN RECHENREIHENFOLGE (Nutzerwunsch: größer,
+// leichter zu entfernen, per Ziehen umsortierbar — eine später gespielte
+// Schwäche wirkt vor den Klingen, ohne alles neu eingeben zu müssen).
+const sortedMods = computed(() => orderMods(state.combat.mods));
+const canReorder = computed(() => { const n = {}; for (const m of state.combat.mods) n[modPhase(m)] = (n[modPhase(m)] || 0) + 1; return Object.values(n).some((x) => x > 1); });
+const MOD_TAG = { aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', pierce: 'Pierce', trap: 'Falle', shield: 'Schild', prism: 'Prisma', targetAura: 'Aura Gegner' };
+const modTag = (m) => (m.kind === 'quick' ? (m.pct < 0 ? 'Schwächung' : 'Verstärkung') : MOD_TAG[m.kind] || '');
+let modDrag = null;
+function modGripDown(e, idx) {
+  const row = e.currentTarget.closest('.mod-item');
+  const rows = [...row.parentElement.querySelectorAll('.mod-item')];
+  const rects = rows.map((r) => r.getBoundingClientRect());
+  const gap = rects.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 0;
+  const ph = row.dataset.phase;
+  const same = rows.map((r, i) => (r.dataset.phase === ph ? i : -1)).filter((i) => i >= 0);
+  modDrag = { idx, to: idx, y0: e.clientY, row, rows, rects, gap, lo: same[0], hi: same[same.length - 1], pid: e.pointerId };
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ältere Browser */ }
+  row.classList.add('dragging');
+}
+function modGripMove(e) {
+  const d = modDrag; if (!d || e.pointerId !== d.pid) return;
+  const dy = e.clientY - d.y0;
+  const r0 = d.rects[d.idx];
+  const lo = d.rects[d.lo].top - r0.top, hi = d.rects[d.hi].bottom - r0.bottom;
+  const y = Math.max(lo, Math.min(hi, dy));
+  d.row.style.transform = `translateY(${y}px)`;
+  const mid = r0.top + r0.height / 2 + y;
+  let to = d.idx;
+  for (let i = d.lo; i <= d.hi; i++) if (mid >= d.rects[i].top - d.gap / 2 && mid <= d.rects[i].bottom + d.gap / 2) to = i;
+  d.to = to;
+  const shift = r0.height + d.gap;
+  d.rows.forEach((r, i) => {
+    if (i === d.idx) return;
+    const s = d.idx < to && i > d.idx && i <= to ? -shift : d.idx > to && i < d.idx && i >= to ? shift : 0;
+    r.style.transform = s ? `translateY(${s}px)` : '';
+  });
+}
+function modGripUp(e) {
+  const d = modDrag; if (!d || e.pointerId !== d.pid) return;
+  modDrag = null;
+  d.rows.forEach((r) => { r.style.transform = ''; r.classList.remove('dragging'); });
+  if (d.to !== d.idx) {
+    state.combat.mods = moveMod(state.combat.mods, d.idx, d.to);
+    log('app', 'Reihenfolge geändert', { von: d.idx + 1, nach: d.to + 1 });
+  }
+}
 
 const result = computed(() => {
   if (!attack.value) return null;
@@ -236,7 +283,7 @@ function selectProfile(id) { state.activeId = id; state.combat.school = null; }
 function addQuick(pct) {
   const sign = state.combat.quickSign < 0 ? -1 : 1;
   // Ohne Art: wird in Tipp-Reihenfolge verrechnet (damage.js, kind 'quick').
-  state.combat.mods.push({ uid: uid(), cardId: null, name: sign > 0 ? 'Verstärkung' : 'Schwächung', kind: 'quick', pct: sign * pct, school: 'any', side: 'self' });
+  state.combat.mods = insertMods(state.combat.mods, [{ uid: uid(), cardId: null, name: sign > 0 ? 'Verstärkung' : 'Schwächung', kind: 'quick', pct: sign * pct, school: 'any', side: 'self' }], true);
 }
 const favorites = computed(() => favoritesFor(state.settings, state.combat.quickSign));
 function toggleFav(v) {
@@ -380,14 +427,14 @@ function modsFromCard(c) {
   return Array.from({ length: Math.max(1, Math.min(5, Number(c.count) || 1)) }, () => ({ uid: uid(), ...base }));
 }
 function addModCard(c) {
-  state.combat.mods.push(...modsFromCard(c));
+  state.combat.mods = insertMods(state.combat.mods, modsFromCard(c));
   closePicker();
 }
 /** Aus der Kartenübersicht direkt in den Rechner übernehmen. */
 function useCard(c) {
   if (c.kind === 'damage') { state.combat.mode = 'card'; state.combat.cardId = c.id; }
   else if (c.kind === 'enchant') state.combat.enchant = c.id;
-  else state.combat.mods.push(...modsFromCard(c));
+  else state.combat.mods = insertMods(state.combat.mods, modsFromCard(c));
   state.screen = 'calc';
   toast(`${displayName(c)} übernommen`);
 }
@@ -677,7 +724,7 @@ const App = {
   components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, resistValue,
+      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, canReorder, modTag, modPhase, modGripDown, modGripMove, modGripUp, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
@@ -771,14 +818,6 @@ const App = {
 
       <!-- Schnell-Multiplikatoren: nur Richtung + gängige Werte groß, Rest eingeklappt -->
       <div class="block">
-        <div v-if="state.combat.mods.length" class="mod-row">
-          <button v-for="m in sortedMods" :key="m.uid" class="mod" :class="['k-' + m.kind, { off: !modActive(m) }]" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'">
-            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">Prisma → {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
-            <span v-else class="mod-pct" :class="{ neg: m.pct < 0 }">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
-            <span v-if="m.cardId" class="mod-name">{{ modLabel(m) }}</span>
-            <span class="mod-x" v-html="ic('x', 12)"></span>
-          </button>
-        </div>
         <div class="seg mini polarity">
           <button class="pol-plus" :class="{ on: state.combat.quickSign > 0 }" @click="state.combat.quickSign = 1">+ Verstärkung</button>
           <button class="pol-minus" :class="{ on: state.combat.quickSign < 0 }" @click="state.combat.quickSign = -1">− Schwächung</button>
@@ -787,6 +826,17 @@ const App = {
           <button v-for="v in favorites" :key="v" class="qv big fav" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
           <span v-if="!favorites.length" class="muted small">Keine Favoriten — unter „Weitere Werte“ mit ★ festlegen.</span>
         </div>
+        <ol v-if="state.combat.mods.length" class="mod-list" aria-label="Angewendete Werte in Rechenreihenfolge">
+          <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m) }]">
+            <span class="mod-grip" :class="{ none: !canReorder }" @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 18)"></span>
+            <span class="mod-n">{{ i + 1 }}</span>
+            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">→ {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
+            <span v-else class="mod-pct" :class="{ neg: m.pct < 0 }">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
+            <span class="mod-name">{{ m.cardId ? modLabel(m) : modTag(m) }}</span>
+            <button class="mod-del" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'" v-html="ic('x', 16)"></button>
+          </li>
+        </ol>
+        <p v-if="canReorder" class="mod-hint">Oben wirkt zuerst · am ≡ ziehen zum Umsortieren</p>
         <details class="more quick-more">
           <summary>Weitere Werte &amp; Favoriten</summary>
           <div class="fav-bar">

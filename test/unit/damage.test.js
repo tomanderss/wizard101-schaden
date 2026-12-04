@@ -57,10 +57,24 @@ describe('Rundungsregel: nach jedem Schritt abrunden', () => {
 });
 
 describe('Reihenfolge', () => {
-  test('zuletzt gespielte Klinge wirkt zuerst (Rundung macht den Unterschied)', () => {
-    const a = computeHit(333, { school: 'fire', mods: [{ kind: 'blade', pct: 35, name: 'A' }, { kind: 'blade', pct: 10, name: 'B' }] });
-    const names = a.steps.filter((s) => s.key === 'blade').map((s) => s.name);
-    assert.deepEqual(names, ['B', 'A']);
+  test('die Liste ist die Rechenreihenfolge; Karten kommen vorn dazu (zuletzt gespielt wirkt zuerst)', async () => {
+    const { insertMods, moveMod, orderMods, migrateModOrder } = await import('../../js/damage.js');
+    const A = { kind: 'blade', pct: 35, name: 'A' }, B = { kind: 'blade', pct: 10, name: 'B' };
+    let mods = insertMods([], [A]);
+    mods = insertMods(mods, [B]);
+    const a = computeHit(333, { school: 'fire', mods });
+    assert.deepEqual(a.steps.filter((s) => s.key === 'blade').map((s) => s.name), ['B', 'A']);
+    // Schnellwerte hinten, Fallen in ihrem Abschnitt
+    const Q = { kind: 'quick', pct: -25, name: 'Q' }, T = { kind: 'trap', pct: 40, name: 'T' };
+    mods = insertMods(mods, [Q], true);
+    mods = insertMods(mods, [T]);
+    assert.deepEqual(mods.map((m) => m.name), ['B', 'A', 'Q', 'T']);
+    // Schwächung nach vorn ziehen; quer über Abschnitte geht nicht
+    assert.deepEqual(moveMod(mods, 2, 0).map((m) => m.name), ['Q', 'B', 'A', 'T']);
+    assert.deepEqual(moveMod(mods, 3, 0).map((m) => m.name), ['B', 'A', 'Q', 'T']);
+    assert.deepEqual(orderMods([T, A]).map((m) => m.name), ['A', 'T']);
+    // alter Stand: Karten in Spielreihenfolge → zuletzt gespielt nach vorn
+    assert.deepEqual(migrateModOrder([A, B, Q, T]).map((m) => m.name), ['B', 'A', 'Q', 'T']);
   });
   test('Ausrüstung vor Klingen, Klingen vor Global, Fallen danach, Resist am Ende', () => {
     const h = computeHit(500, { school: 'fire', enchant: 100, caster: { damage: 50, flat: 10 },
@@ -137,12 +151,12 @@ describe('Prisma', () => {
     const prism = { kind: 'prism', name: 'Prisma' };
     const deathTrap = { kind: 'trap', pct: 40, school: 'death' };
     const lifeTrap = { kind: 'trap', pct: 40, school: 'life' };
-    // gespielt: Lebensfalle, Prisma, Todesfalle → abgearbeitet: Todesfalle (Tod), Prisma, Lebensfalle (Leben)
-    let h = computeHit(1000, { school: 'death', mods: [lifeTrap, prism, deathTrap] });
+    // gespielt: Lebensfalle, Prisma, Todesfalle → Liste/abgearbeitet: Todesfalle (Tod), Prisma, Lebensfalle (Leben)
+    let h = computeHit(1000, { school: 'death', mods: [deathTrap, prism, lifeTrap] });
     assert.equal(h.normal, 1960);
     assert.equal(h.school, 'life');
     // Todesfalle VOR dem Prisma gelegt → nach der Umwandlung wirkungslos
-    h = computeHit(1000, { school: 'death', mods: [deathTrap, prism] });
+    h = computeHit(1000, { school: 'death', mods: [prism, deathTrap] });
     assert.equal(h.normal, 1000);
     assert.ok(h.steps.some((st) => st.key === 'prism' && st.from === 'death' && st.to === 'life'));
     assert.equal(finalSchool([prism], 'death'), 'life');
