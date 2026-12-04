@@ -1,1 +1,0 @@
-Langes Drücken (z. B. Umsortieren) markiert keinen Text mehr — Markieren nur noch in Eingabefeldern

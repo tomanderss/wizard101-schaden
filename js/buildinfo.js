@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.37';
-export const BUILD_HASH = '5e33a39';
+export const BUILD      = '0.38';
+export const BUILD_HASH = '9a569c3';
 
 export const CHANGELOG = [
+  {
+    "version": "0.38",
+    "date": "04.12.2026",
+    "changes": [
+      "Langes Drücken (z. B. Umsortieren) markiert keinen Text mehr — Markieren nur noch in Eingabefeldern"
+    ]
+  },
   {
     "version": "0.37",
     "date": "04.12.2026",
