@@ -1,8 +1,17 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.35';
-export const BUILD_HASH = '72c7431';
+export const BUILD      = '0.36';
+export const BUILD_HASH = '9cfd7f7';
 
 export const CHANGELOG = [
+  {
+    "version": "0.36",
+    "date": "04.12.2026",
+    "changes": [
+      "- Platzsparender Rechner: Plus/Minus, Favoriten und ⋯ (weitere Werte) in einer Zeile — vier bis fünf Werte passen ohne Scrollen",
+      "- Ergebnis kompakter: Faktor neben „Schaden“, Rechenweg als kleiner Knopf",
+      "- Kleine Effekte: getippte Werte steigen auf, neue Einträge mit Lichtstreif, weiches Entfernen und Umsortieren, Lichtstreif auf dem Ergebnis bei neuem Urteil, Griffe wippen bis zum ersten Umsortieren"
+    ]
+  },
   {
     "version": "0.35",
     "date": "04.12.2026",
