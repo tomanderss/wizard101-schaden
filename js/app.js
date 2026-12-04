@@ -117,6 +117,7 @@ const state = reactive({
   updateReady: false,
   enemyEdit: { tier: 'mob', school: 'death' }, // Einstellungen ▸ Gegner
   pad: null,         // eigener Ziffernblock: { label, decimal } solange ein Feld aktiv ist
+  quickMore: false, // ⋯ = weitere Werte, Favoriten bearbeiten, eigener Wert
   favEdit: false,    // Favoriten der Schnell-Multiplikatoren bearbeiten
   customPct: '',
   ready: false,       // Kartendaten geladen (Tests warten darauf)
@@ -192,6 +193,7 @@ function modGripDown(e, idx) {
   modDrag = { idx, to: idx, y0: e.clientY, row, rows, rects, gap, lo: same[0], hi: same[same.length - 1], pid: e.pointerId };
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ältere Browser */ }
   row.classList.add('dragging');
+  navigator.vibrate?.(8);
 }
 function modGripMove(e) {
   const d = modDrag; if (!d || e.pointerId !== d.pid) return;
@@ -199,7 +201,7 @@ function modGripMove(e) {
   const r0 = d.rects[d.idx];
   const lo = d.rects[d.lo].top - r0.top, hi = d.rects[d.hi].bottom - r0.bottom;
   const y = Math.max(lo, Math.min(hi, dy));
-  d.row.style.transform = `translateY(${y}px)`;
+  d.row.style.transform = `translateY(${y}px) scale(1.03)`;
   const mid = r0.top + r0.height / 2 + y;
   let to = d.idx;
   for (let i = d.lo; i <= d.hi; i++) if (mid >= d.rects[i].top - d.gap / 2 && mid <= d.rects[i].bottom + d.gap / 2) to = i;
@@ -218,6 +220,8 @@ function modGripUp(e) {
   if (d.to !== d.idx) {
     state.combat.mods = moveMod(state.combat.mods, d.idx, d.to);
     log('app', 'Reihenfolge geändert', { von: d.idx + 1, nach: d.to + 1 });
+    navigator.vibrate?.(12);
+    if (!state.settings.dragHintSeen) state.settings.dragHintSeen = true; // Hinweis nur bis zum ersten Umsortieren
   }
 }
 
@@ -280,8 +284,21 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 function setMode(m) { state.combat.mode = m; }
 function toggleRange() { state.combat.useRange = !state.combat.useRange; if (!state.combat.useRange) state.combat.baseMax = ''; }
 function selectProfile(id) { state.activeId = id; state.combat.school = null; }
-function addQuick(pct) {
+/** Kleiner Effekt: der getippte Wert steigt als Geist aus dem Knopf auf. */
+function spawnGhost(ev, text, neg) {
+  const el = ev?.currentTarget; if (!el?.getBoundingClientRect || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = el.getBoundingClientRect();
+  const g = document.createElement('span');
+  g.className = 'tap-ghost' + (neg ? ' neg' : '');
+  g.textContent = text;
+  g.style.left = (r.left + r.width / 2) + 'px'; g.style.top = (r.top + r.height / 2) + 'px';
+  document.body.appendChild(g);
+  setTimeout(() => g.remove(), 750);
+}
+function flipSign() { state.combat.quickSign = state.combat.quickSign < 0 ? 1 : -1; }
+function addQuick(pct, ev) {
   const sign = state.combat.quickSign < 0 ? -1 : 1;
+  spawnGhost(ev, (sign < 0 ? '−' : '+') + pct, sign < 0);
   // Ohne Art: wird in Tipp-Reihenfolge verrechnet (damage.js, kind 'quick').
   state.combat.mods = insertMods(state.combat.mods, [{ uid: uid(), cardId: null, name: sign > 0 ? 'Verstärkung' : 'Schwächung', kind: 'quick', pct: sign * pct, school: 'any', side: 'self' }], true);
 }
@@ -728,7 +745,7 @@ const App = {
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
-      setMode, selectProfile, addQuick, removeMod, modActive, clearMods, resetAll,
+      setMode, selectProfile, addQuick, flipSign, removeMod, modActive, clearMods, resetAll,
       openPicker, closePicker, sheetTap, pickCard, pickEnchant, addModCard, useCard,
       openForm, saveForm, deleteCustom, editCustom, deleteFormCard, toggleRange, cardImg, pickFormImage, chooseImageFor, onImageInput, removeImage, schoolColor, addProfile, deleteProfile, copyStatsToAll, numInput,
       resetCurve, exportBackup, importFile, clearImported, deleteCard, restoreHidden, renameCard, copyBookmarklet, exportLogToFile,
@@ -817,35 +834,27 @@ const App = {
       </div>
 
       <!-- Schnell-Multiplikatoren: nur Richtung + gängige Werte groß, Rest eingeklappt -->
-      <div class="block">
-        <div class="seg mini polarity">
-          <button class="pol-plus" :class="{ on: state.combat.quickSign > 0 }" @click="state.combat.quickSign = 1">+ Verstärkung</button>
-          <button class="pol-minus" :class="{ on: state.combat.quickSign < 0 }" @click="state.combat.quickSign = -1">− Schwächung</button>
+      <div class="block quick-block">
+        <!-- EINE Zeile: Richtung (Umschalter) · Favoriten · Mehr (Nutzerwunsch: platzsparend) -->
+        <div class="quick-row" :class="{ neg: state.combat.quickSign < 0 }">
+          <button class="sign-toggle" :data-sign="state.combat.quickSign < 0 ? 'neg' : 'pos'" @click="flipSign" :aria-label="state.combat.quickSign < 0 ? 'Schwächung — antippen für Verstärkung' : 'Verstärkung — antippen für Schwächung'">
+            <span class="st-sym" :key="state.combat.quickSign">{{ state.combat.quickSign < 0 ? '−' : '+' }}</span>
+            <small>{{ state.combat.quickSign < 0 ? 'Schw.' : 'Verst.' }}</small>
+          </button>
+          <div class="quick-main" :class="{ neg: state.combat.quickSign < 0 }">
+            <button v-for="(v, i) in favorites" :key="state.combat.quickSign + ':' + v" class="qv big fav" :style="{ '--i': i }" @click="addQuick(v, $event)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+            <span v-if="!favorites.length" class="muted small">Keine Favoriten — unter ⋯ mit ★ festlegen.</span>
+          </div>
+          <button class="more-btn" :class="{ on: state.quickMore }" @click="state.quickMore = !state.quickMore" :aria-expanded="state.quickMore" aria-label="Weitere Werte und Favoriten"><span v-if="state.quickMore" class="mb-x" v-html="ic('x', 16)"></span><template v-else><i></i><i></i><i></i></template></button>
         </div>
-        <div class="quick-main" :class="{ neg: state.combat.quickSign < 0 }">
-          <button v-for="v in favorites" :key="v" class="qv big fav" @click="addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
-          <span v-if="!favorites.length" class="muted small">Keine Favoriten — unter „Weitere Werte“ mit ★ festlegen.</span>
-        </div>
-        <ol v-if="state.combat.mods.length" class="mod-list" aria-label="Angewendete Werte in Rechenreihenfolge">
-          <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m) }]">
-            <span class="mod-grip" :class="{ none: !canReorder }" @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 18)"></span>
-            <span class="mod-n">{{ i + 1 }}</span>
-            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">→ {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
-            <span v-else class="mod-pct" :class="{ neg: m.pct < 0 }">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
-            <span class="mod-name">{{ m.cardId ? modLabel(m) : modTag(m) }}</span>
-            <button class="mod-del" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'" v-html="ic('x', 16)"></button>
-          </li>
-        </ol>
-        <p v-if="canReorder" class="mod-hint">Oben wirkt zuerst · am ≡ ziehen zum Umsortieren</p>
-        <details class="more quick-more">
-          <summary>Weitere Werte &amp; Favoriten</summary>
+        <div v-if="state.quickMore" class="more-panel quick-more">
           <div class="fav-bar">
             <button class="chip fav-edit" :class="{ on: state.favEdit }" @click="state.favEdit = !state.favEdit"><span class="star">★</span> {{ state.favEdit ? 'Fertig' : 'Favoriten bearbeiten' }}</button>
             <button v-if="state.favEdit" class="link-btn fav-reset" @click="resetFavs">Standard</button>
           </div>
           <p v-if="state.favEdit" class="kind-hint">Werte antippen, um sie als Favorit oben anzuzeigen oder zu entfernen (je Richtung getrennt).</p>
           <div class="quick-grid" :class="['neg-' + (state.combat.quickSign < 0), { editing: state.favEdit }]">
-            <button v-for="v in QUICK_STEPS" :key="v" class="qv" :class="{ isfav: favorites.includes(v) }" @click="state.favEdit ? toggleFav(v) : addQuick(v)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
+            <button v-for="v in QUICK_STEPS" :key="v" class="qv" :class="{ isfav: favorites.includes(v) }" @click="state.favEdit ? toggleFav(v) : addQuick(v, $event)">{{ state.combat.quickSign < 0 ? '−' : '+' }}{{ v }}</button>
           </div>
           <div class="custom-pct">
             <input inputmode="decimal" v-model="state.customPct" placeholder="Eigener Wert, z. B. 33" class="custom-pct-input" aria-label="Eigener Prozentwert">
@@ -857,22 +866,32 @@ const App = {
             <button class="link-btn from-cards" @click="openPicker('mod', state.combat.quickSign < 0 ? 'neg' : 'pos')"><span v-html="ic('search', 14)"></span> Aus Kartendaten</button>
             <button v-if="state.combat.mods.length" class="link-btn danger" @click="clearMods">Alle entfernen</button>
           </div>
-        </details>
+        </div>
+        <transition-group v-if="state.combat.mods.length" tag="ol" name="mlist" class="mod-list" :class="{ teach: canReorder && !state.settings.dragHintSeen }" aria-label="Angewendete Werte in Rechenreihenfolge (oben wirkt zuerst, am Griff ziehen zum Umsortieren)">
+          <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m), neg: m.pct < 0 }]">
+            <span class="mod-grip" :class="{ none: !canReorder }" @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 16)"></span>
+            <span class="mod-n">{{ i + 1 }}</span>
+            <span v-if="m.kind==='prism'" class="mod-pct prism-pct">→ {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
+            <span v-else class="mod-pct" :class="{ neg: m.pct < 0 }">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
+            <span class="mod-name">{{ m.cardId ? modLabel(m) : modTag(m) }}</span>
+            <button class="mod-del" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'" v-html="ic('x', 15)"></button>
+          </li>
+        </transition-group>
       </div>
 
     </div>
 
     <!-- Ergebnis — EINE Anzeige: Spanne, Urteil, Krit, Faktor, DoT (Nutzerwunsch) -->
     <footer class="result" :class="[{ empty: !result }, summary.state ? 'v-' + summary.state : '']">
+      <span v-if="summary.state" :key="'fx-' + summary.state" class="res-flash" aria-hidden="true"></span>
       <template v-if="result && result.normal">
         <div class="res-grid">
           <div class="res-left">
-            <span class="res-label">Schaden</span>
+            <div class="res-head"><span class="res-label">Schaden</span><span v-if="summary.factor" class="res-factor">{{ fmtFactor(summary.factor) }}</span></div>
             <div class="res-val res-normal"><template v-if="result.normal.min === result.normal.max"><anim-num :v="result.normal.min" /></template><template v-else><anim-num :v="result.normal.min" /><span class="dash"> – </span><anim-num :v="result.normal.max" /></template></div>
-            <div class="res-sub">Ø <b><anim-num :v="result.normal.avg" /></b><span v-if="result.dot"> · DoT <b class="res-dot">{{ fmt(result.dot.perRound) }}×{{ result.dot.rounds }}</b></span></div>
+            <div class="res-sub">Ø <b><anim-num :v="result.normal.avg" /></b><span v-if="result.dot"> · DoT <b class="res-dot">{{ fmt(result.dot.perRound) }}×{{ result.dot.rounds }}</b></span><button class="steps-toggle" :class="{ on: state.showSteps }" @click="state.showSteps=!state.showSteps" :aria-expanded="state.showSteps">Rechenweg <i>▾</i></button></div>
           </div>
           <div class="res-right">
-            <span v-if="summary.factor" class="res-factor">{{ fmtFactor(summary.factor) }}</span>
             <span class="rline crit">Krit <b class="res-crit">{{ range(result.crit) }}</b></span>
             <span v-if="summary.state" class="res-verdict"><i class="vdot"></i>{{ summary.text }}</span>
             <span v-if="summary.missing && (summary.missing.normal.best || summary.missing.crit.best)" class="res-missing">
@@ -890,7 +909,7 @@ const App = {
         <span v-if="dotSummary" class="res-dotverdict" :class="'dv-' + dotSummary.state">{{ dotText(dotSummary) }}</span>
       </div>
       <div v-if="!result" class="res-empty">Grundschaden eingeben oder Karte wählen.</div>
-      <button v-if="result" class="steps-toggle" @click="state.showSteps=!state.showSteps">{{ state.showSteps ? 'Rechenweg ▴' : 'Rechenweg ▾' }}</button>
+      <button v-if="result && !result.normal" class="steps-toggle solo" :class="{ on: state.showSteps }" @click="state.showSteps=!state.showSteps" :aria-expanded="state.showSteps">Rechenweg <i>▾</i></button>
       <ol v-if="result && state.showSteps" class="steps">
         <li v-for="(s,i) in (result.normal ? result.normal.steps : result.dot.steps)" :key="i">
           <span class="st-label">{{ stepText(s).label }}</span><span class="st-how">{{ stepText(s).how }}</span><b class="st-val">{{ stepText(s).value }}</b>

@@ -35,20 +35,27 @@ export async function pickCard(page, query) {
 
 const NEG = ['shield', 'weakness'];
 /** Schnell-Multiplikator: Richtung wählen, gängige Werte direkt, sonst „Weitere Werte“. */
+/** Richtung der Schnellwerte setzen (Umschalter + / −). */
+export async function setSign(page, neg) {
+  const t = page.locator('.sign-toggle');
+  if ((await t.getAttribute('data-sign')) !== (neg ? 'neg' : 'pos')) await t.click();
+}
+/** Weitere Werte (⋯) aufklappen. */
+export async function openMore(page) {
+  if (!(await page.locator('.quick-more').count())) await page.locator('.more-btn').click();
+}
 export async function quick(page, kind, pct) {
-  await page.locator(NEG.includes(kind) ? '.pol-minus' : '.pol-plus').click();
+  await setSign(page, NEG.includes(kind));
   const main = page.locator('.quick-main .qv', { hasText: new RegExp(`^[+−]${pct}$`) });
   if (await main.count()) { await main.click(); return; }
-  const more = page.locator('.quick-more');
-  if (!(await more.evaluate((d) => d.open))) await more.locator('summary').click();
+  await openMore(page);
   await page.locator('.quick-grid .qv', { hasText: new RegExp(`^[+−]${pct}$`) }).click();
 }
 
 /** Multiplikator aus den Kartendaten. */
 export async function addModCard(page, kind, query) {
-  await page.locator(NEG.includes(kind) ? '.pol-minus' : '.pol-plus').click();
-  const more = page.locator('.quick-more');
-  if (!(await more.evaluate((d) => d.open))) await more.locator('summary').click();
+  await setSign(page, NEG.includes(kind));
+  await openMore(page);
   await page.locator('.from-cards').click();
   await page.locator('.picker-search input').fill(query);
   await page.locator('.pick').first().click();
