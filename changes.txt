@@ -1,1 +1,0 @@
-Pierce durchsticht jetzt Schilde (z. B. Turmschild −50 % mit 1 % Pierce → −49 %), sichtbar in der Liste; Minus-Schnellwerte sind Schild, per Tipp als Schwäche umschaltbar
