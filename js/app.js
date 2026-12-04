@@ -358,7 +358,7 @@ function clearAllOverrides() { state.settings.enemyOverrides = { mob: {}, boss: 
 function openPicker(mode, kind = null) {
   const kinds = kind === 'pos' ? POS_KINDS : kind === 'neg' ? NEG_KINDS : null;
   state.picker = { mode, kind: kinds ? null : kind, kinds, query: '', schoolFilter: null };
-  nextTick(() => document.querySelector('.picker-search input')?.focus());
+  // Kein Autofokus (Nutzerwunsch): erst die Liste zeigen, die Tastatur kommt nur beim Antippen der Suche.
 }
 function closePicker() { state.picker = null; }
 function pickCard(c) { state.combat.mode = 'card'; state.combat.cardId = c.id; closePicker(); }

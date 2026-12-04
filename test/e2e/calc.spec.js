@@ -459,3 +459,11 @@ test('Schnellwerte wirken in der Reihenfolge, in der sie getippt werden', async 
   await quick(page, 'blade', 35);
   await expect(page.locator('.res-normal')).toHaveText('1.417'); // 1400 → 1050 → 1417
 });
+
+test('Kartenauswahl öffnet mit der Liste, ohne Fokus im Suchfeld', async ({ page }) => {
+  await open(page);
+  await page.locator('.seg button', { hasText: 'Karte' }).click();
+  await page.locator('.card-btn').click();
+  await expect(page.locator('.pick').first()).toBeVisible();
+  await expect(page.locator('.picker-search input')).not.toBeFocused();
+});
