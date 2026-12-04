@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.38';
-export const BUILD_HASH = '9a569c3';
+export const BUILD      = '0.39';
+export const BUILD_HASH = '1aa4b10';
 
 export const CHANGELOG = [
+  {
+    "version": "0.39",
+    "date": "04.12.2026",
+    "changes": [
+      "Rüstung des Gegners: kleiner Schild-Knopf im Leben-Feld, Schaden geht erst in die Rüstung, Rest aufs Leben",
+      "Schilde wirken bei Zaubern mit Direktschaden + DoT nur noch auf den Direktschaden; Rechenweg zeigt den DoT getrennt"
+    ]
+  },
   {
     "version": "0.38",
     "date": "04.12.2026",
