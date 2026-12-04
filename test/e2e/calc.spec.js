@@ -535,3 +535,17 @@ test('Pierce durchsticht einen Minus-Schnellwert (Schild), Schwäche nicht', asy
   await expect(row.locator('.pierce-chip')).toHaveCount(0);
   await expect(page.locator('.res-normal')).toHaveText('500');
 });
+
+test('nirgends Text markierbar außer in Eingabefeldern', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'blade', 35);
+  const sel = (s) => page.locator(s).first().evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
+  for (const s of ['.appbar', '.mod-item', '.mod-grip', '.result', '.qv']) expect(await sel(s), s).toBe('none');
+  expect(await sel('.base-input')).toBe('text');
+  // langes Drücken mit der Maus über Text markiert nichts
+  const box = await page.locator('.result').boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 10); await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 10, { steps: 5 }); await page.mouse.up();
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+});
