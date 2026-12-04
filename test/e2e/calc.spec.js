@@ -515,3 +515,23 @@ test('Angewendete Werte: Liste in Rechenreihenfolge, Schwäche per Ziehen nach v
   await page.reload();
   await expect(page.locator('.mod-item .mod-pct')).toHaveText(['-25 %', '+35 %', '+40 %']);
 });
+
+test('Pierce durchsticht einen Minus-Schnellwert (Schild), Schwäche nicht', async ({ page }) => {
+  await open(page);
+  await openSettings(page, 'profile');
+  await page.locator('.pierce-fire').fill('1');
+  await page.locator('.pierce-fire').blur();
+  await page.locator('.back-btn').click();
+  await page.locator('.base-input').fill('1000');
+  await quick(page, 'shield', 50);
+  const row = page.locator('.mod-item').first();
+  await expect(row).toHaveClass(/pierced/);
+  await expect(row.locator('.pierced-pct')).toContainText('−49 %');
+  await expect(row.locator('.pierce-chip')).toBeVisible();
+  await expect(row.locator('.mod-kind')).toContainText('Schild');
+  await expect(page.locator('.res-normal')).toHaveText('510');
+  await row.locator('.mod-kind').click();
+  await expect(row.locator('.mod-kind')).toContainText('Schwäche');
+  await expect(row.locator('.pierce-chip')).toHaveCount(0);
+  await expect(page.locator('.res-normal')).toHaveText('500');
+});

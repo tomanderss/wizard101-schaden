@@ -104,37 +104,62 @@ export function computeHit(base, ctx) {
   const mods = all.filter((m) => modApplies(m, school));
   const byKind = (...kinds) => mods.filter((m) => kinds.includes(m.kind));
 
-  for (const m of byKind('aura')) push('aura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  // ── Pierce wird AUFGEBRAUCHT (im Spiel bestätigt: Turmschild −50 % mit 1 %
+  // Pierce zeigt „durchstochen“ −49 %): erst negative Auren des Gegners, dann
+  // Schilde (in Rechenreihenfolge), der Rest gegen den Resist. Klingen, Fallen
+  // und Schwächen werden nicht durchstochen. Ein Minus-Schnellwert zählt als
+  // Schild, außer er ist als Schwäche markiert (`qkind: 'weakness'`).
+  const piercePlus = mods.filter((m) => m.kind === 'pierce').reduce((t, m) => t + (Number(m.pct) || 0), 0);
+  let pierceLeft = Math.max((Number(ctx.caster?.pierce) || 0) + piercePlus, 0);
+  // Gegner-Seite vorab durchgehen: welche Fallen/Schilde greifen (Prisma!), Endschule.
+  let cur = school;
+  const targetSide = [];
+  for (const m of all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind))) {
+    if (m.kind === 'prism') { if (prismConverts(m, cur)) { const to = m.to || PRISM_TO[cur]; targetSide.push({ m, from: cur, to }); cur = to; } continue; }
+    if (modApplies(m, cur)) targetSide.push({ m });
+  }
+  const finalSchool = cur;
+  const tAuras = all.filter((x) => x.kind === 'targetAura' && modApplies(x, finalSchool));
+  const pierced = new Map();
+  const pierce = (m) => {
+    const pct = Number(m.pct) || 0;
+    if (pct >= 0 || pierceLeft <= 0) return;
+    const used = Math.min(pierceLeft, -pct);
+    pierceLeft -= used;
+    pierced.set(m, used);
+  };
+  const isQuickShield = (m) => m.kind === 'quick' && (Number(m.pct) || 0) < 0 && m.qkind !== 'weakness';
+  for (const m of tAuras) pierce(m);
+  for (const m of byKind('quick')) if (isQuickShield(m)) pierce(m);
+  for (const t of targetSide) if (t.m.kind === 'shield') pierce(t.m);
+  const effPct = (m) => (Number(m.pct) || 0) + (pierced.get(m) || 0);
+  const apply = (key, m) => { const f = pctFactor(effPct(m)); push(key, v * f, { factor: f, name: m.name, pierced: pierced.get(m) || 0, uid: m.uid }); };
+
+  for (const m of byKind('aura')) apply('aura', m);
   // Die Liste IST die Rechenreihenfolge (Nutzerwunsch: in der App per Ziehen
   // umsortierbar). Wer spielt, legt Karten-Klingen vorn an (zuletzt gespielt
   // wirkt zuerst, `insertMods`), Schnellwerte hinten (Tipp-Reihenfolge).
   // Nachgeprüft: 335, Ausrüstung 25 %, +35, −25, +40 → 592 wie im Spiel.
-  for (const m of byKind('blade', 'weakness', 'quick')) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
-  for (const m of byKind('global')) push('global', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of byKind('blade', 'weakness', 'quick')) apply(m.kind, m);
+  for (const m of byKind('global')) apply('global', m);
   // Gegner-Seite: Fallen, Schilde und Prismen in Listenreihenfolge (beim
   // Spielen kommt die zuletzt gelegte nach vorn). Ein Prisma wandelt die Schule
   // um; danach greifen nur noch Fallen/Schilde der neuen Schule.
-  let cur = school;
-  for (const m of all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind))) {
-    if (m.kind === 'prism') {
-      if (prismConverts(m, cur)) { const to = m.to || PRISM_TO[cur]; push('prism', v, { from: cur, to, name: m.name }); cur = to; }
-      continue;
-    }
-    if (modApplies(m, cur)) push(m.kind, v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const t of targetSide) {
+    if (t.m.kind === 'prism') push('prism', v, { from: t.from, to: t.to, name: t.m.name });
+    else apply(t.m.kind, t.m);
   }
-  for (const m of all.filter((x) => x.kind === 'targetAura' && modApplies(x, cur))) push('targetAura', v * pctFactor(m.pct), { factor: pctFactor(m.pct), name: m.name });
+  for (const m of tAuras) apply('targetAura', m);
 
   const fr = Number(ctx.target?.flatResist) || 0;
   if (fr) push('flatResist', Math.max(v - fr, 0), { add: -fr });
-  // Pierce aus Karten (z. B. Deathspear, Age of Reckoning) addiert sich zum Pierce der Ausrüstung.
-  const piercePlus = mods.filter((m) => m.kind === 'pierce').reduce((t, m) => t + (Number(m.pct) || 0), 0);
-  const inc = incomingFactor(ctx.target?.resist, (Number(ctx.caster?.pierce) || 0) + piercePlus, c);
-  if (inc !== 1) push('resist', v * inc, { factor: inc });
+  const inc = incomingFactor(ctx.target?.resist, pierceLeft, c);
+  if (inc !== 1) push('resist', v * inc, { factor: inc, pierce: pierceLeft });
 
   const normal = v;
   const critMult = Number(ctx.critMult ?? c.critMult ?? 2) || 2;
   const crit = rnd(normal * critMult);
-  return { normal, crit, critMult, steps, school: cur };
+  return { normal, crit, critMult, steps, school: finalSchool, pierceLeft };
 }
 
 /** Basiswerte einer Spanne: Schritt 5, wenn beide Enden durch 5 teilbar sind

@@ -193,3 +193,33 @@ describe('Schnellwerte in Tipp-Reihenfolge (echter Treffer des Nutzers)', () => 
     assert.deepEqual(h.steps.map((s) => s.value), [335, 418, 564, 423, 592]);
   });
 });
+
+describe('Pierce durchsticht Schilde (im Spiel bestätigt: Turmschild −50 % mit 1 % Pierce → −49 %)', () => {
+  test('Minus-Schnellwert = Schild: Pierce senkt ihn, Rest gegen Resist', () => {
+    const shield = { uid: 's', kind: 'quick', pct: -50, school: 'any' };
+    let h = computeHit(1000, { school: 'death', caster: { pierce: 1 }, mods: [shield] });
+    assert.equal(h.normal, 510);
+    assert.equal(h.steps.find((s) => s.uid === 's').pierced, 1);
+    // 20 % Pierce: Schild −30 %, nichts mehr übrig für 20 % Resist
+    h = computeHit(1000, { school: 'death', caster: { pierce: 20 }, mods: [shield], target: { resist: 20 } });
+    assert.equal(h.normal, 560);
+    assert.equal(h.pierceLeft, 0);
+    // als Schwäche markiert: kein Durchstechen, Pierce geht ganz gegen den Resist
+    h = computeHit(1000, { school: 'death', caster: { pierce: 20 }, mods: [{ ...shield, qkind: 'weakness' }], target: { resist: 20 } });
+    assert.equal(h.normal, 500);
+  });
+  test('Reihenfolge des Aufbrauchens: negative Aura des Gegners, dann Schilde, Rest Resist', () => {
+    const aura = { uid: 'a', kind: 'targetAura', pct: -10, school: 'any' };
+    const tower = { uid: 't', kind: 'shield', pct: -50, school: 'any' };
+    const h = computeHit(1000, { school: 'fire', caster: { pierce: 25 }, mods: [tower, aura], target: { resist: 10 } });
+    // Aura −10 → 0 (10 verbraucht), Schild −50 → −35 (15 verbraucht), Resist 10 bleibt
+    assert.equal(h.steps.find((s) => s.uid === 'a').pierced, 10);
+    assert.equal(h.steps.find((s) => s.uid === 't').pierced, 15);
+    assert.equal(h.normal, Math.floor(Math.floor(1000 * 0.65) * 1 * 0.9));
+  });
+  test('Klingen, Fallen und Schwächen werden nicht durchstochen', () => {
+    const h = computeHit(1000, { school: 'fire', caster: { pierce: 30 }, mods: [{ kind: 'weakness', pct: -25 }, { kind: 'trap', pct: 40 }] });
+    assert.ok(h.steps.every((s) => !s.pierced));
+    assert.equal(h.pierceLeft, 30);
+  });
+});

@@ -604,3 +604,14 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .steps-toggle.solo { display: flex; margin: 4px auto 0; }
 .res-val { font-size: 1.62rem; margin-top: 1px; }
 .res-right { gap: 2px; }
+
+/* Pierce durchsticht Schilde: Wert nach Pierce groß, Ausgangswert durchgestrichen, Riss-Effekt */
+.mod-kind { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; text-align: left; height: 30px; }
+.mod-kind .mk-swap { font-size: .7rem; color: var(--dim); }
+.mod-kind:active { color: var(--text); }
+.pierced-pct { display: inline-flex; align-items: baseline; gap: 4px; animation: crackIn .45s var(--ease); }
+.pierced-pct s { font-size: .68rem; font-weight: 600; color: var(--dim); text-decoration-color: color-mix(in srgb, var(--acc) 80%, transparent); }
+@keyframes crackIn { 30% { transform: translateX(-2px) skewX(-6deg); } 60% { transform: translateX(2px); } }
+.pierce-chip { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: .62rem; font-weight: 800; color: var(--acc); background: var(--acc-soft); border: 1px solid var(--acc-line); }
+.mod-item.pierced { border-color: color-mix(in srgb, var(--acc) 40%, var(--stroke)); }
+.mod-item.pierced::after { background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--acc) 30%, transparent) 50%, transparent 70%); }

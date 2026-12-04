@@ -181,7 +181,19 @@ const attack = computed(() => {
 const sortedMods = computed(() => orderMods(state.combat.mods));
 const canReorder = computed(() => { const n = {}; for (const m of state.combat.mods) n[modPhase(m)] = (n[modPhase(m)] || 0) + 1; return Object.values(n).some((x) => x > 1); });
 const MOD_TAG = { aura: 'Aura', blade: 'Klinge', weakness: 'Schwäche', global: 'Global', pierce: 'Pierce', trap: 'Falle', shield: 'Schild', prism: 'Prisma', targetAura: 'Aura Gegner' };
-const modTag = (m) => (m.kind === 'quick' ? (m.pct < 0 ? 'Schwächung' : 'Verstärkung') : MOD_TAG[m.kind] || '');
+const modTag = (m) => (m.kind === 'quick' ? (m.pct < 0 ? (m.qkind === 'weakness' ? 'Schwäche' : 'Schild') : 'Verstärkung') : MOD_TAG[m.kind] || '');
+/** Minus-Schnellwert: Schild (wird von Pierce durchstochen) ⇄ Schwäche (nicht). Start: Schild. */
+function toggleQuickKind(m) {
+  const target = state.combat.mods.find((x) => x.uid === m.uid); if (!target) return;
+  target.qkind = target.qkind === 'weakness' ? 'shield' : 'weakness';
+}
+/** Wie viel Pierce jeder Eintrag verbraucht hat (aus dem Rechenweg des Ø-Wurfs). */
+const piercedBy = computed(() => {
+  const out = {};
+  for (const st of result.value?.normal?.steps || result.value?.dot?.steps || []) if (st.uid && st.pierced) out[st.uid] = st.pierced;
+  return out;
+});
+const fmtPct = (n) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 let modDrag = null;
 function modGripDown(e, idx) {
   const row = e.currentTarget.closest('.mod-item');
@@ -706,7 +718,9 @@ function verdictText(v, r) {
 function stepText(s) {
   const label = STEP_LABEL[s.key] || s.key;
   if (s.key === 'prism') return { label: 'Prisma', how: `${schoolName(s.from)} → ${schoolName(s.to)}`, value: fmt(s.value) };
-  const how = s.factor ? `× ${s.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}` : s.add ? `${s.add > 0 ? '+' : '−'} ${fmt(Math.abs(s.add))}` : '';
+  let how = s.factor ? `× ${s.factor.toLocaleString('de-DE', { maximumFractionDigits: 4 })}` : s.add ? `${s.add > 0 ? '+' : '−'} ${fmt(Math.abs(s.add))}` : '';
+  if (s.pierced) how += ` (durchstochen ${fmtPct(s.pierced)} %)`;
+  if (s.key === 'resist' && s.pierce != null) how += ` (Pierce übrig ${fmtPct(s.pierce)} %)`;
   return { label: s.name && s.name !== label ? `${label}: ${s.name}` : label, how, value: fmt(s.value) };
 }
 const modLabel = (m) => (m.cardId ? m.name : m.name === 'Verstärkung' || m.name === 'Schwächung' ? m.name : (QUICK_KINDS.find((q) => q.kind === m.kind)?.label || KINDS[m.kind]));
@@ -741,7 +755,7 @@ const App = {
   components: { AnimNum },
   setup() {
     return {
-      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, canReorder, modTag, modPhase, modGripDown, modGripMove, modGripUp, resistValue,
+      state, profile, card, attack, summary, dotSummary, dotSum, fmtFactor, school, schoolLocked, stats, result, enchant, enchantList, pickerResults, browseResults, counts, sortedMods, canReorder, modTag, toggleQuickKind, piercedBy, fmtPct, modPhase, modGripDown, modGripMove, modGripUp, resistValue,
       SCHOOLS, KINDS, QUICK_KINDS, KIND_HELP, NEGATIVE_KINDS, needsSchool, QUICK_STEPS, SOURCE_LABEL, BROWSE_KINDS, SETTINGS_TABS, BUILD,
       ic, fmt, schoolName, dotText, displayName, cardSummary, range, verdictText, stepText, modLabel,
       isFavCard, toggleCardFav, showChangelog, padActive, padPress, padNext, padDone, autoResist, resistShown, resistIsBoost, onResistInput, resistAuto, resShown, boostShown, pickEnemySchool, enemyRows, setEnemyValue, resetEnemyTable, resetEnemyCell, setRule, setRuleMode, overrides, hitSchool, quickPrism, prismPossible, togglePrism, stepRank, MAX_RANK, PRISM_TO, clearAllOverrides, favorites, toggleFav, resetFavs, addCustomPct, toggleResistMode,
@@ -868,12 +882,15 @@ const App = {
           </div>
         </div>
         <transition-group v-if="state.combat.mods.length" tag="ol" name="mlist" class="mod-list" :class="{ teach: canReorder && !state.settings.dragHintSeen }" aria-label="Angewendete Werte in Rechenreihenfolge (oben wirkt zuerst, am Griff ziehen zum Umsortieren)">
-          <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m), neg: m.pct < 0 }]">
+          <li v-for="(m, i) in sortedMods" :key="m.uid" class="mod-item" :data-phase="modPhase(m)" :class="['k-' + m.kind, { off: !modActive(m), neg: m.pct < 0, pierced: !!piercedBy[m.uid] }]">
             <span class="mod-grip" :class="{ none: !canReorder }" @pointerdown.prevent="modGripDown($event, i)" @pointermove="modGripMove" @pointerup="modGripUp" @pointercancel="modGripUp" aria-label="Ziehen zum Umsortieren" v-html="ic('grip', 16)"></span>
             <span class="mod-n">{{ i + 1 }}</span>
             <span v-if="m.kind==='prism'" class="mod-pct prism-pct">→ {{ schoolName(m.to || PRISM_TO[school] || school) }}</span>
+            <span v-else-if="piercedBy[m.uid]" class="mod-pct neg pierced-pct" :key="'p' + piercedBy[m.uid]">−{{ fmtPct(-m.pct - piercedBy[m.uid]) }} %<s>{{ m.pct }}</s></span>
             <span v-else class="mod-pct" :class="{ neg: m.pct < 0 }">{{ m.pct > 0 ? '+' : '' }}{{ m.pct }} %</span>
-            <span class="mod-name">{{ m.cardId ? modLabel(m) : modTag(m) }}</span>
+            <button v-if="m.kind==='quick' && m.pct < 0" class="mod-name mod-kind" :class="{ weak: m.qkind === 'weakness' }" @click="toggleQuickKind(m)" :aria-label="modTag(m) + ' — antippen zum Umschalten Schild/Schwäche'">{{ modTag(m) }}<span class="mk-swap">⇄</span></button>
+            <span v-else class="mod-name">{{ m.cardId ? modLabel(m) : modTag(m) }}</span>
+            <span v-if="piercedBy[m.uid]" class="pierce-chip" :title="'Durchstochen: ' + fmtPct(piercedBy[m.uid]) + ' % Pierce'"><span v-html="ic('pierce', 12)"></span>{{ fmtPct(piercedBy[m.uid]) }}</span>
             <button class="mod-del" @click="removeMod(m.uid)" :aria-label="modLabel(m) + ' entfernen'" v-html="ic('x', 15)"></button>
           </li>
         </transition-group>
