@@ -528,3 +528,9 @@ details.more[open] > :not(summary) { animation: screenIn .25s var(--ease); }
 .strip-opts { grid-template-columns: auto auto minmax(0, 1fr); }
 .mod.k-quick .mod-pct { color: var(--ok); }
 .mod.k-quick .mod-pct.neg { color: var(--no); }
+
+/* Ziffernblock über Fenstern: fest unten, über dem Fenster; das Fenster rückt nach oben */
+.numpad.np-overlay { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: calc(100% - 20px); max-width: 540px; z-index: 66; }
+/* Das Fenster selbst bewegt sich NICHT (sonst landet das Loslassen des Fingers auf dem
+   Hintergrund und schließt das Fenster); nur sein Inhalt bekommt unten Platz zum Hochscrollen. */
+.pad-overlay .sheet-bg .form-body, .pad-overlay .sheet-bg .pick-list { padding-bottom: calc(var(--np-h, 320px) + 12px); }
