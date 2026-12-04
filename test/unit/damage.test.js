@@ -183,6 +183,21 @@ describe('DoT-Urteil (Initial + Schaden über Zeit)', () => {
     const pure = evaluate({ school: 'death', min: 0, max: 0, dot: { total: 435, rounds: 3 } }, {}, { hp: 400 });
     assert.equal(dotVerdict(pure, 400).state, 'sure');
   });
+  test('Runden bis es reicht (Nutzerfall: 200 Leben, DoT 3 × 250 → nach 1 Runde)', async () => {
+    const { dotVerdict } = await import('../../js/damage.js');
+    const pure = evaluate({ school: 'death', dot: { total: 750, rounds: 3 } }, {}, { hp: 200 });
+    assert.equal(dotVerdict(pure, 200).after, 1);
+    assert.equal(dotVerdict(pure, 600).after, 3);
+    assert.equal(dotVerdict(pure, 450).after, 2);
+    // Initial 170 + 260 je Runde: 900 → erst mit der letzten Runde (950)
+    const r = evaluate({ school: 'death', min: 170, max: 170, dot: { total: 780, rounds: 3 } }, {}, { hp: 400 });
+    assert.equal(dotVerdict(r, 400).after, 1);
+    assert.equal(dotVerdict(r, 900).after, 3);
+    // Krit: 340 + 520 je Runde → 1.500 nach 3
+    assert.equal(dotVerdict(r, 1500).after, 3);
+    assert.equal(dotVerdict(r, 800).state, 'sure');
+    assert.equal(dotVerdict(r, 800).after, 3);
+  });
 });
 
 describe('Schnellwerte in Tipp-Reihenfolge (echter Treffer des Nutzers)', () => {
