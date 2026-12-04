@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.39';
-export const BUILD_HASH = '1aa4b10';
+export const BUILD      = '0.40';
+export const BUILD_HASH = '475a969';
 
 export const CHANGELOG = [
+  {
+    "version": "0.40",
+    "date": "04.12.2026",
+    "changes": [
+      "DoT-Hinweis nennt jetzt die tatsächliche Runde, ab der es reicht (z. B. „nach 1 Runde“), statt immer die letzte"
+    ]
+  },
   {
     "version": "0.39",
     "date": "04.12.2026",
