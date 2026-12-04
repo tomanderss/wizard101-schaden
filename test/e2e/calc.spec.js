@@ -12,8 +12,8 @@ test('Schnellrechner: Grundschaden + Multiplikatoren in 5-%-Schritten, live', as
   await quick(page, 'trap', 40);
   // 1000 ×1,35 = 1350 ×1,4 = 1890 ×1,4 = 2646
   await expect(page.locator('.res-normal')).toHaveText('2.646');
-  await expect(page.locator('.mod')).toHaveCount(3);
-  await page.locator('.mod').first().click();
+  await expect(page.locator('.mod-item')).toHaveCount(3);
+  await page.locator('.mod-del').first().click();
   await expect(page.locator('.res-normal')).toHaveText('1.960');
 });
 
@@ -51,8 +51,12 @@ for (const vp of [{ width: 390, height: 664 }, { width: 375, height: 640 }]) {
     expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(4);
     expect(boxes[0].x).toBeLessThan(boxes[1].x);
     expect(boxes[1].x).toBeLessThan(boxes[2].x);
-    const body = await page.locator('.calc-body').evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
-    expect(body.sh).toBeLessThanOrEqual(body.ch + 1);
+    // Eingaben, Richtung und Favoriten stehen ohne Scrollen im Bild; nur die
+    // Liste der angewendeten Werte darf darunter weiterlaufen.
+    const body = await page.locator('.calc-body').boundingBox();
+    const fav = await page.locator('.quick-main').boundingBox();
+    expect(fav.y + fav.height).toBeLessThanOrEqual(body.y + body.height + 1);
+    expect(await page.locator('.calc-body').evaluate((e) => e.scrollTop)).toBe(0);
     const res = await page.locator('.result').boundingBox();
     expect(res.y + res.height).toBeLessThanOrEqual(vp.height);
   });
@@ -131,7 +135,7 @@ test('Buff der falschen Schule wirkt nicht und ist markiert', async ({ page }) =
   await open(page);
   await pickCard(page, 'feuerdrache');
   await addModCard(page, 'blade', 'stormblade');
-  await expect(page.locator('.mod.off')).toHaveCount(1);
+  await expect(page.locator('.mod-item.off')).toHaveCount(1);
   await expect(page.locator('.res-normal')).toHaveText('240 – 280');
 });
 
@@ -417,7 +421,7 @@ test('Kartendaten: Prisma-Karte, Pierce-Karte und mehrfache Charms wirken im Rec
   await expect(page.locator('.boost-input')).toHaveValue('30');
   await expect(page.locator('.res-normal')).toHaveText('1.300');
   await addModCard(page, 'weakness', 'deplete');
-  await expect(page.locator('.mod.k-weakness')).toHaveCount(3);
+  await expect(page.locator('.mod-item.k-weakness')).toHaveCount(3);
 });
 
 test('DoT-Zauber: Urteil gilt für den Initialschaden, darunter „mit DoT reicht es“', async ({ page }) => {
@@ -476,4 +480,34 @@ test('Kartenauswahl bleibt bei einem Tipp daneben offen, Suchtext bleibt', async
   await page.locator('.sheet-bg').click({ position: { x: 5, y: 5 } });
   await expect(page.locator('.picker-search input')).not.toBeFocused();
   await expect(page.locator('.picker-search input')).toHaveValue('xy');
+});
+
+test('Angewendete Werte: Liste in Rechenreihenfolge, Schwäche per Ziehen nach vorn', async ({ page }) => {
+  await open(page);
+  await page.locator('.base-input').fill('335');
+  await quick(page, 'blade', 35);
+  await quick(page, 'trap', 40);
+  await quick(page, 'weakness', 25);
+  // getippt: +35, +40, −25 → 335 ×1,35 = 452 ×1,4 = 632 ×0,75 = 474
+  await expect(page.locator('.res-normal')).toHaveText('474');
+  await expect(page.locator('.mod-item .mod-pct')).toHaveText(['+35 %', '+40 %', '-25 %']);
+  await expect(page.locator('.mod-hint')).toBeVisible();
+  // Schwäche ganz nach oben ziehen
+  const grip = page.locator('.mod-item').nth(2).locator('.mod-grip');
+  const first = await page.locator('.mod-item').first().boundingBox();
+  const g = await grip.boundingBox();
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2, first.y + 4, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('.mod-item .mod-pct')).toHaveText(['-25 %', '+35 %', '+40 %']);
+  // 335 ×0,75 = 251 ×1,35 = 338 ×1,4 = 473
+  await expect(page.locator('.res-normal')).toHaveText('473');
+  // Großer Entfernen-Knopf
+  const del = await page.locator('.mod-del').first().boundingBox();
+  expect(del.height).toBeGreaterThanOrEqual(34);
+  // Reihenfolge überlebt das Neuladen
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(page.locator('.mod-item .mod-pct')).toHaveText(['-25 %', '+35 %', '+40 %']);
 });

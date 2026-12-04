@@ -23,7 +23,7 @@ test('Kartenübersicht: Arten, Suche, in den Rechner übernehmen', async ({ page
   await page.locator('.browse-search').fill('feuerkl');
   await expect(page.locator('.browse-row')).toHaveCount(1);
   await page.locator('.browse-row .icon-btn').first().click();
-  await expect(page.locator('.mod')).toHaveCount(1);
+  await expect(page.locator('.mod-item')).toHaveCount(1);
   await expect(page.locator('.mod-name')).toHaveText('Feuerklinge');
 });
 
