@@ -1,1 +1,0 @@
-DoT-Hinweis nennt jetzt die tatsächliche Runde, ab der es reicht (z. B. „nach 1 Runde“), statt immer die letzte
