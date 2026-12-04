@@ -292,11 +292,21 @@ function onPadFocus(e) {
   const el = e.target;
   if (!padActive.value || !(el instanceof HTMLInputElement) || !el.matches(PAD_SEL)) return;
   padEl = el; padFresh = true;
-  state.pad = { label: padLabelOf(el), decimal: (el.dataset.im || el.inputMode) === 'decimal' };
+  // In Fenstern (Formular eigene Karte, Kartenauswahl …) liegt der Block ÜBER dem
+  // Fenster — im Fluss der Seite wäre er dahinter verdeckt (gemeldet: auf dem iPad
+  // ließ sich beim Anlegen einer eigenen Karte kein Schaden eingeben).
+  const overlay = !!el.closest('.sheet-bg, .update-bg');
+  state.pad = { label: padLabelOf(el), decimal: (el.dataset.im || el.inputMode) === 'decimal', overlay };
+  document.documentElement.classList.toggle('pad-overlay', overlay);
+  nextTick(() => {
+    const pad = document.querySelector('.numpad');
+    if (pad) document.documentElement.style.setProperty('--np-h', pad.offsetHeight + 'px');
+    if (overlay) setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120);
+  });
 }
 function onPadBlur() {
   setTimeout(() => {
-    if (padEl && document.activeElement !== padEl) { padEl.dispatchEvent(new Event('change', { bubbles: true })); padEl = null; state.pad = null; }
+    if (padEl && document.activeElement !== padEl) { padEl.dispatchEvent(new Event('change', { bubbles: true })); padEl = null; state.pad = null; document.documentElement.classList.remove('pad-overlay'); }
   }, 0);
 }
 function padPress(key) {
@@ -1169,7 +1179,7 @@ const App = {
       </div>
     </div>
   </transition>
-  <div v-if="state.pad" class="numpad" @pointerdown.prevent @mousedown.prevent role="group" :aria-label="'Ziffernblock: ' + state.pad.label">
+  <div v-if="state.pad" class="numpad" :class="{ 'np-overlay': state.pad.overlay }" @pointerdown.prevent @mousedown.prevent role="group" :aria-label="'Ziffernblock: ' + state.pad.label">
     <div class="np-head"><span>{{ state.pad.label }}</span><button class="np-next" @click="padNext">Weiter ›</button></div>
     <div class="np-keys">
       <button v-for="k in ['1','2','3','4','5','6','7','8','9']" :key="k" class="np-key" @click="padPress(k)">{{ k }}</button>

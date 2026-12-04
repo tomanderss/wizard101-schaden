@@ -268,3 +268,23 @@ test('Deutsche Namen: automatisch übersetzt, in der Übersicht korrigierbar und
   await openSettings(page, 'cards');
   await expect(page.locator('.browse-row', { hasText: 'Sterblichkeit des Todes' })).toHaveCount(1);
 });
+
+test('Ziffernblock auch in Fenstern: eigene Karte mit Schaden anlegen (iPad-Fall)', async ({ page }) => {
+  await open(page, { cards: { cards: [] }, storage: { w1s_settings: { numpad: 'on' } } });
+  await openSettings(page, 'cards');
+  await page.locator('.btn', { hasText: 'Eigene Karte anlegen' }).click();
+  await page.locator('.form-name').fill('Pad-Hai');
+  await page.locator('.form-min').click();
+  const pad = page.locator('.numpad.np-overlay');
+  await expect(pad).toBeVisible();
+  // Der Block liegt oben auf: die Taste ist wirklich anklickbar (nicht vom Fenster verdeckt)
+  const key = pad.locator('.np-key', { hasText: /^4$/ });
+  const box = await key.boundingBox();
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.numpad'), [box.x + box.width / 2, box.y + box.height / 2])).toBe(true);
+  for (const k of ['4', '0', '5']) await pad.locator('.np-key', { hasText: new RegExp(`^${k}$`) }).click();
+  await expect(page.locator('.form-min')).toHaveValue('405');
+  await pad.locator('.np-done').click();
+  await expect(page.locator('.numpad')).toHaveCount(0);
+  await page.locator('.save-form').click();
+  await expect(page.locator('.browse-row', { hasText: 'Pad-Hai' })).toContainText('405');
+});

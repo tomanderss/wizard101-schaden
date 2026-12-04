@@ -1,0 +1,1 @@
+- iPad: Ziffernblock funktioniert jetzt auch in Fenstern (z. B. eigene Karte anlegen) — er lag dort verdeckt hinter dem Fenster
