@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { open, pickCard, quick, addModCard, openSettings, setResist } from './helpers.js';
+import { open, pickCard, quick, addModCard, openSettings, setResist, setSign, openMore } from './helpers.js';
 
 test('Schnellrechner: Grundschaden + Multiplikatoren in 5-%-Schritten, live', async ({ page }) => {
   await open(page);
@@ -39,24 +39,27 @@ test('Resist und Boost immer beide sichtbar, eins schließt das andere aus', asy
 });
 
 for (const vp of [{ width: 390, height: 664 }, { width: 375, height: 640 }]) {
-  test(`Schaden, Leben und Resist stehen nebeneinander, nichts scrollt (${vp.width}×${vp.height})`, async ({ page }) => {
+  test(`Schaden, Leben und Resist stehen nebeneinander, mit vier Werten scrollt nichts (${vp.width}×${vp.height})`, async ({ page }) => {
     await page.setViewportSize(vp);
     await open(page);
     await page.locator('.base-input').fill('1000');
     await page.locator('.hp-input').fill('1500');
     await quick(page, 'blade', 35);
     await quick(page, 'shield', 50);
+    await quick(page, 'weakness', 25);
+    await quick(page, 'blade', 40);
     const boxes = await Promise.all(['.base-input', '.hp-input', '.resist-input'].map((s) => page.locator(s).boundingBox()));
     expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(4);
     expect(Math.abs(boxes[1].y - boxes[2].y)).toBeLessThan(4);
     expect(boxes[0].x).toBeLessThan(boxes[1].x);
     expect(boxes[1].x).toBeLessThan(boxes[2].x);
-    // Eingaben, Richtung und Favoriten stehen ohne Scrollen im Bild; nur die
-    // Liste der angewendeten Werte darf darunter weiterlaufen.
-    const body = await page.locator('.calc-body').boundingBox();
-    const fav = await page.locator('.quick-main').boundingBox();
-    expect(fav.y + fav.height).toBeLessThanOrEqual(body.y + body.height + 1);
-    expect(await page.locator('.calc-body').evaluate((e) => e.scrollTop)).toBe(0);
+    // Nutzerwunsch: auch mit vier angewendeten Werten scrollt nichts.
+    const body = await page.locator('.calc-body').evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
+    expect(body.sh).toBeLessThanOrEqual(body.ch + 1);
+    // Richtung, Favoriten und ⋯ stehen in EINER Zeile
+    const row = await Promise.all(['.sign-toggle', '.quick-main .qv >> nth=0', '.more-btn'].map((x) => page.locator(x).boundingBox()));
+    expect(Math.abs(row[0].y - row[1].y)).toBeLessThan(4);
+    expect(Math.abs(row[1].y - row[2].y)).toBeLessThan(4);
     const res = await page.locator('.result').boundingBox();
     expect(res.y + res.height).toBeLessThanOrEqual(vp.height);
   });
@@ -196,7 +199,7 @@ test('Multiplikatoren: gängige Werte groß, Rest eingeklappt, Richtung +/−', 
   await open(page);
   await expect(page.locator('.quick-main .qv')).toHaveText(['+25', '+30', '+35', '+40', '+70']);
   await expect(page.locator('.quick-grid')).toBeHidden();
-  await page.locator('.pol-minus').click();
+  await setSign(page, true);
   await expect(page.locator('.quick-main .qv').first()).toHaveText('−25');
   await page.locator('.base-input').fill('1000');
   await page.locator('.quick-main .qv', { hasText: '−50' }).click();
@@ -218,12 +221,12 @@ test('EINE Ergebnisanzeige: Spanne, Ø, Krit, Faktor und Urteil zusammen', async
 
 test('Favoriten: per ★ festlegen, oben anzeigen, je Richtung getrennt, bleiben nach Neustart', async ({ page }) => {
   await open(page);
-  await page.locator('.quick-more summary').click();
+  await openMore(page);
   await page.locator('.fav-edit').click();
   await page.locator('.quick-grid .qv', { hasText: /^\+45$/ }).click();
   await page.locator('.quick-grid .qv', { hasText: /^\+25$/ }).click();
   await expect(page.locator('.quick-main .qv')).toHaveText(['+30', '+35', '+40', '+45', '+70']);
-  await page.locator('.pol-minus').click();
+  await setSign(page, true);
   await expect(page.locator('.quick-main .qv')).toHaveText(['−25', '−30', '−50', '−70', '−80']);
   await page.locator('.custom-pct-input').fill('33');
   await page.locator('.fav-add').click();
@@ -233,7 +236,7 @@ test('Favoriten: per ★ festlegen, oben anzeigen, je Richtung getrennt, bleiben
   await page.reload();
   await page.waitForFunction(() => window.__w1s && window.__w1s.state.ready);
   await expect(page.locator('.quick-main .qv')).toContainText(['−33']);
-  await page.locator('.pol-plus').click();
+  await setSign(page, false);
   await expect(page.locator('.quick-main .qv')).toHaveText(['+30', '+35', '+40', '+45', '+70']);
   await page.locator('.base-input').fill('1000');
   await page.locator('.quick-main .qv', { hasText: '+45' }).click();
@@ -243,7 +246,7 @@ test('Favoriten: per ★ festlegen, oben anzeigen, je Richtung getrennt, bleiben
 test('eigener Wert direkt hinzufügen', async ({ page }) => {
   await open(page);
   await page.locator('.base-input').fill('1000');
-  await page.locator('.quick-more summary').click();
+  await openMore(page);
   await page.locator('.custom-pct-input').fill('12');
   await page.locator('.custom-pct .btn', { hasText: 'Hinzufügen' }).click();
   await expect(page.locator('.res-normal')).toHaveText('1.120');
@@ -491,7 +494,7 @@ test('Angewendete Werte: Liste in Rechenreihenfolge, Schwäche per Ziehen nach v
   // getippt: +35, +40, −25 → 335 ×1,35 = 452 ×1,4 = 632 ×0,75 = 474
   await expect(page.locator('.res-normal')).toHaveText('474');
   await expect(page.locator('.mod-item .mod-pct')).toHaveText(['+35 %', '+40 %', '-25 %']);
-  await expect(page.locator('.mod-hint')).toBeVisible();
+  await expect(page.locator('.mod-list.teach')).toHaveCount(1);
   // Schwäche ganz nach oben ziehen
   const grip = page.locator('.mod-item').nth(2).locator('.mod-grip');
   const first = await page.locator('.mod-item').first().boundingBox();
@@ -503,9 +506,10 @@ test('Angewendete Werte: Liste in Rechenreihenfolge, Schwäche per Ziehen nach v
   await expect(page.locator('.mod-item .mod-pct')).toHaveText(['-25 %', '+35 %', '+40 %']);
   // 335 ×0,75 = 251 ×1,35 = 338 ×1,4 = 473
   await expect(page.locator('.res-normal')).toHaveText('473');
+  await expect(page.locator('.mod-list.teach')).toHaveCount(0); // Griffe wippen nur bis zum ersten Umsortieren
   // Großer Entfernen-Knopf
   const del = await page.locator('.mod-del').first().boundingBox();
-  expect(del.height).toBeGreaterThanOrEqual(34);
+  expect(del.width).toBeGreaterThanOrEqual(40); expect(del.height).toBeGreaterThanOrEqual(30);
   // Reihenfolge überlebt das Neuladen
   await page.waitForTimeout(600);
   await page.reload();
