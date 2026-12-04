@@ -467,3 +467,13 @@ test('Kartenauswahl öffnet mit der Liste, ohne Fokus im Suchfeld', async ({ pag
   await expect(page.locator('.pick').first()).toBeVisible();
   await expect(page.locator('.picker-search input')).not.toBeFocused();
 });
+
+test('Kartenauswahl bleibt bei einem Tipp daneben offen, Suchtext bleibt', async ({ page }) => {
+  await open(page);
+  await page.locator('.seg button', { hasText: 'Karte' }).click();
+  await page.locator('.card-btn').click();
+  await page.locator('.picker-search input').fill('xy');
+  await page.locator('.sheet-bg').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.picker-search input')).not.toBeFocused();
+  await expect(page.locator('.picker-search input')).toHaveValue('xy');
+});
