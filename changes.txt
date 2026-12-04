@@ -1,2 +1,0 @@
-Rüstung des Gegners: kleiner Schild-Knopf im Leben-Feld, Schaden geht erst in die Rüstung, Rest aufs Leben
-Schilde wirken bei Zaubern mit Direktschaden + DoT nur noch auf den Direktschaden; Rechenweg zeigt den DoT getrennt
