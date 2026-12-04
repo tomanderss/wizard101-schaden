@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.31';
-export const BUILD_HASH = '4a84f54';
+export const BUILD      = '0.32';
+export const BUILD_HASH = '936cebc';
 
 export const CHANGELOG = [
+  {
+    "version": "0.32",
+    "date": "04.12.2026",
+    "changes": [
+      "- iPad: Ziffernblock funktioniert jetzt auch in Fenstern (z. B. eigene Karte anlegen) — er lag dort verdeckt hinter dem Fenster"
+    ]
+  },
   {
     "version": "0.31",
     "date": "03.12.2026",
