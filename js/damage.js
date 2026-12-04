@@ -262,7 +262,19 @@ export function dotVerdict(result, hp) {
   const n = result.normal ? { min: result.normal.min + d.total, max: result.normal.max + d.total } : { min: d.total, max: d.total };
   const c = result.crit ? { min: result.crit.min + d.critTotal, max: result.crit.max + d.critTotal } : { min: d.critTotal, max: d.critTotal };
   const state = n.min >= h ? 'sure' : n.max >= h ? 'maybe' : c.max >= h ? 'crit' : 'no';
-  return { state, rounds: d.rounds, total: n, crit: c, missing: { normal: Math.max(0, h - n.max), crit: Math.max(0, h - c.max) } };
+  // Nach wie vielen Runden es reicht (Nutzerwunsch: nicht pauschal „nach 3 Runden“).
+  // Schaden bis Runde k = k × je Runde, in der letzten Runde der genaue Gesamtwert.
+  const init = (x) => (result.normal ? x : 0);
+  const after = (start, per, total) => {
+    for (let k = 0; k <= d.rounds; k++) if (start + (k === d.rounds ? total : k * per) >= h) return k;
+    return null;
+  };
+  const roundsFor = {
+    sure: after(init(result.normal?.min), d.perRound, d.total),
+    maybe: after(init(result.normal?.max), d.perRound, d.total),
+    crit: after(init(result.crit?.max), d.critPerRound, d.critTotal),
+  };
+  return { state, rounds: d.rounds, after: roundsFor[state] ?? null, total: n, crit: c, missing: { normal: Math.max(0, h - n.max), crit: Math.max(0, h - c.max) } };
 }
 
 export function summarize(result, hp) {

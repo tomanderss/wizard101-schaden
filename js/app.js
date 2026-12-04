@@ -728,7 +728,8 @@ function cardSummary(c) {
 }
 /** Verweis „mit DoT“ unter dem Urteil. */
 function dotText(d) {
-  const r = `nach ${d.rounds} Runden`;
+  const k = d.after ?? d.rounds;
+  const r = k === 0 ? 'schon ohne DoT' : `nach ${k} ${k === 1 ? 'Runde' : 'Runden'}`;
   if (d.state === 'sure') return `Mit DoT reicht es sicher (${r})`;
   if (d.state === 'maybe') return `Mit DoT reicht es evtl. (${r})`;
   if (d.state === 'crit') return `Mit DoT reicht es nur mit Krit (${r})`;

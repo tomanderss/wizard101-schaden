@@ -433,7 +433,7 @@ test('DoT-Zauber: Urteil gilt für den Initialschaden, darunter „mit DoT reich
   await expect(page.locator('.res-dottotal')).toHaveText('Gesamt mit DoT 540 – 580 · Krit 1.080 – 1.160'); // auch ohne HP
   await page.locator('.hp-input').fill('600'); // initial höchstens 280 (Krit 560) → reicht nicht
   await expect(page.locator('.result')).toHaveClass(/v-no/);
-  await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es nur mit Krit (nach 3 Runden)');
+  await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es nur mit Krit (nach 1 Runde)');
   await page.locator('.hp-input').fill('530'); // 240 + 300 = 540 ≥ 530
   await expect(page.locator('.result')).not.toHaveClass(/v-sure/);
   await expect(page.locator('.res-dotverdict')).toHaveText('Mit DoT reicht es sicher (nach 3 Runden)');
