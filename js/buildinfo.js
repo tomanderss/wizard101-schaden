@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.32';
-export const BUILD_HASH = '936cebc';
+export const BUILD      = '0.33';
+export const BUILD_HASH = '9e1a30e';
 
 export const CHANGELOG = [
+  {
+    "version": "0.33",
+    "date": "04.12.2026",
+    "changes": [
+      "- Kartenauswahl öffnet mit der Liste; die Tastatur kommt erst beim Antippen der Suche"
+    ]
+  },
   {
     "version": "0.32",
     "date": "04.12.2026",
