@@ -112,9 +112,13 @@ export function computeHit(base, ctx) {
   const piercePlus = mods.filter((m) => m.kind === 'pierce').reduce((t, m) => t + (Number(m.pct) || 0), 0);
   let pierceLeft = Math.max((Number(ctx.caster?.pierce) || 0) + piercePlus, 0);
   // Gegner-Seite vorab durchgehen: welche Fallen/Schilde greifen (Prisma!), Endschule.
+  // Schilde wirken nur auf den Direktschaden, nicht auf den Schaden über Zeit
+  // (Nutzerhinweis; Klingen, Schwächen und Fallen wirken auf beides).
+  const isQuickShield = (m) => m.kind === 'quick' && (Number(m.pct) || 0) < 0 && m.qkind !== 'weakness';
+  const noShield = (m) => !(ctx.noShields && (m.kind === 'shield' || isQuickShield(m)));
   let cur = school;
   const targetSide = [];
-  for (const m of all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind))) {
+  for (const m of all.filter((x) => ['trap', 'shield', 'prism'].includes(x.kind) && noShield(x))) {
     if (m.kind === 'prism') { if (prismConverts(m, cur)) { const to = m.to || PRISM_TO[cur]; targetSide.push({ m, from: cur, to }); cur = to; } continue; }
     if (modApplies(m, cur)) targetSide.push({ m });
   }
@@ -128,9 +132,8 @@ export function computeHit(base, ctx) {
     pierceLeft -= used;
     pierced.set(m, used);
   };
-  const isQuickShield = (m) => m.kind === 'quick' && (Number(m.pct) || 0) < 0 && m.qkind !== 'weakness';
   for (const m of tAuras) pierce(m);
-  for (const m of byKind('quick')) if (isQuickShield(m)) pierce(m);
+  for (const m of byKind('quick')) if (isQuickShield(m) && noShield(m)) pierce(m);
   for (const t of targetSide) if (t.m.kind === 'shield') pierce(t.m);
   const effPct = (m) => (Number(m.pct) || 0) + (pierced.get(m) || 0);
   const apply = (key, m) => { const f = pctFactor(effPct(m)); push(key, v * f, { factor: f, name: m.name, pierced: pierced.get(m) || 0, uid: m.uid }); };
@@ -140,7 +143,7 @@ export function computeHit(base, ctx) {
   // umsortierbar). Wer spielt, legt Karten-Klingen vorn an (zuletzt gespielt
   // wirkt zuerst, `insertMods`), Schnellwerte hinten (Tipp-Reihenfolge).
   // Nachgeprüft: 335, Ausrüstung 25 %, +35, −25, +40 → 592 wie im Spiel.
-  for (const m of byKind('blade', 'weakness', 'quick')) apply(m.kind, m);
+  for (const m of byKind('blade', 'weakness', 'quick')) if (noShield(m)) apply(m.kind, m);
   for (const m of byKind('global')) apply('global', m);
   // Gegner-Seite: Fallen, Schilde und Prismen in Listenreihenfolge (beim
   // Spielen kommt die zuletzt gelegte nach vorn). Ein Prisma wandelt die Schule
@@ -198,9 +201,10 @@ export function evaluate(card, ctx, opts = {}) {
     result._hits = hits;
   }
   if (card.dot && Number(card.dot.total) > 0) {
-    // Klingen/Fallen werden beim Ausspielen verbraucht und wirken auf den DoT mit.
-    // Die Verzauberung zählt bei reinen DoT-Zaubern auf den DoT.
-    const dc = hasDirect ? { ...c, enchant: 0 } : c;
+    // Klingen/Schwächen/Fallen werden beim Ausspielen verbraucht und wirken auf
+    // den DoT mit; Schilde nur auf den Direktschaden (Nutzerhinweis). Bei reinen
+    // DoT-Zaubern zählen Verzauberung und Schilde auf den DoT.
+    const dc = hasDirect ? { ...c, enchant: 0, noShields: true } : c;
     const h = computeHit(card.dot.total, dc);
     const rounds = Math.max(Number(card.dot.rounds) || 1, 1);
     result.dot = { total: h.normal, rounds, perRound: rnd(h.normal / rounds), critTotal: h.crit, critPerRound: rnd(h.crit / rounds), steps: h.steps };
@@ -211,6 +215,16 @@ export function evaluate(card, ctx, opts = {}) {
   }
   delete result._hits;
   return result;
+}
+
+/**
+ * Rüstung (Absorb) des Gegners: Schaden geht erst in die Rüstung, der Rest aufs
+ * Leben. Liefert {used, left, hp} — verbrauchte Rüstung, Rest, Schaden aufs Leben.
+ */
+export function absorb(dmg, armor) {
+  const d = Math.max(Number(dmg) || 0, 0), a = Math.max(Number(armor) || 0, 0);
+  const used = Math.min(d, a);
+  return { used, left: a - used, hp: d - used, broken: a > 0 && d >= a };
 }
 
 /** Ampel: 'sure' (jeder Wurf reicht), 'maybe' (Anteil chance 0..1), 'no'. */

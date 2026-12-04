@@ -54,8 +54,8 @@ for (const vp of [{ width: 390, height: 664 }, { width: 375, height: 640 }]) {
     expect(boxes[0].x).toBeLessThan(boxes[1].x);
     expect(boxes[1].x).toBeLessThan(boxes[2].x);
     // Nutzerwunsch: auch mit vier angewendeten Werten scrollt nichts.
-    const body = await page.locator('.calc-body').evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
-    expect(body.sh).toBeLessThanOrEqual(body.ch + 1);
+    // (abwarten, bis die Einblend-Animationen der Liste durch sind — sonst unter Last wackelig)
+    await expect.poll(() => page.locator('.calc-body').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
     // Richtung, Favoriten und ⋯ stehen in EINER Zeile
     const row = await Promise.all(['.sign-toggle', '.quick-main .qv >> nth=0', '.more-btn'].map((x) => page.locator(x).boundingBox()));
     expect(Math.abs(row[0].y - row[1].y)).toBeLessThan(4);
@@ -548,4 +548,23 @@ test('nirgends Text markierbar außer in Eingabefeldern', async ({ page }) => {
   await page.mouse.move(box.x + 5, box.y + 10); await page.mouse.down();
   await page.mouse.move(box.x + box.width - 5, box.y + box.height - 10, { steps: 5 }); await page.mouse.up();
   expect(await page.evaluate(() => String(getSelection()))).toBe('');
+});
+
+test('Rüstung: erst auf Wunsch, dann im Urteil und Ergebnis', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.t-armor')).toHaveCount(0);
+  await page.locator('.base-input').fill('417');
+  await page.locator('.hp-input').fill('20');
+  await expect(page.locator('.res-verdict')).toContainText('Reicht sicher');
+  await page.locator('.armor-toggle').click();
+  await expect(page.locator('.armor-input')).toBeFocused();
+  await page.locator('.armor-input').fill('400');
+  await expect(page.locator('.res-armor')).toContainText('Rüstung weg · aufs Leben 17 · Krit 434');
+  await expect(page.locator('.res-verdict')).toContainText('Nur mit Krit');
+  await page.locator('.armor-input').fill('500');
+  await expect(page.locator('.res-armor')).toContainText('Rest 83');
+  await page.locator('.armor-x').click();
+  await expect(page.locator('.t-armor')).toHaveCount(0);
+  await expect(page.locator('.res-armor')).toHaveCount(0);
+  await expect(page.locator('.res-verdict')).toContainText('Reicht sicher');
 });
